@@ -1,0 +1,16 @@
+[project]
+name = "sprout-motor-params"
+version = "0.1.0"
+description = "Sprout motor constants (electrical, limits) and the empirical bus-current model."
+requires-python = ">=3.10"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sprout_motor_params"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

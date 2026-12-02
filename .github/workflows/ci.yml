@@ -1,0 +1,76 @@
+# Checks that need no GPU. Training, play and export on a GPU are tested before each release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The repository's Actions policy allows only an allow-list of actions, pinned to a commit. mise
+# installs the uv in .mise.toml from the checksums in mise.lock.
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@e6a8b3978addb5a52f2b4cd9d91eafa7f0ab959d # v4.2.0
+        with:
+          version: 2026.6.14
+          sha256: 96ae1ef7b00a6ebbbec23ba1016d6e722f5e904966272f621d15326429e90d53
+      - run: uvx ruff@0.15.20 check .
+      - run: uvx ruff@0.15.20 format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@e6a8b3978addb5a52f2b4cd9d91eafa7f0ab959d # v4.2.0
+        with:
+          version: 2026.6.14
+          sha256: 96ae1ef7b00a6ebbbec23ba1016d6e722f5e904966272f621d15326429e90d53
+      # The unit tests, including the import allowlist check. None of them start Isaac Sim.
+      - run: uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --index https://download.pytorch.org/whl/cpu pytest -q
+
+  # The image needs more disk than a standard runner has, so it is built only on a manual run.
+  docker:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Free disk space for the Isaac Lab base image
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: docker build -f docker/Dockerfile -t fauna-lab .
+
+  # The sim group (Isaac Lab and Isaac Sim, for running without Docker) needs a GPU to run, so CI
+  # only checks that the lock is current and that the group resolves for this runner.
+  sim-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@e6a8b3978addb5a52f2b4cd9d91eafa7f0ab959d # v4.2.0
+        with:
+          version: 2026.6.14
+          sha256: 96ae1ef7b00a6ebbbec23ba1016d6e722f5e904966272f621d15326429e90d53
+      - run: uv lock --check
+      - run: uv sync --locked --group sim --dry-run

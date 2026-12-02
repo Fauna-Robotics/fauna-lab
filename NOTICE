@@ -1,0 +1,66 @@
+fauna-lab
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+This software is licensed under the Apache License, Version 2.0 (see LICENSE), except for the
+files under assets/ (the Sprout robot models, the example trained policies and the media), which are
+licensed under the Creative Commons Attribution 4.0 International license (see assets/LICENSE).
+
+Parts of it are derived from the projects below, which are licensed under the BSD 3-Clause
+License. Their copyright and license headers are kept in the files concerned; files that are
+mostly Fauna code with adapted portions carry both headers.
+
+- Isaac Lab (https://github.com/isaac-sim/IsaacLab)
+  Copyright (c) 2022-2025, The Isaac Lab Project Developers. BSD-3-Clause.
+  src/fauna_lab/envs/manager_based_rl_env.py (environment base class)
+  src/fauna_lab/envs/actuators.py (DC motor actuator)
+  src/fauna_lab/envs/configs/terrains/floating_stairs.py, random_boxes.py (terrain generators)
+  Portions of these files, marked in their headers:
+  src/fauna_lab/envs/commands/controllable/gamepad.py (Se3Gamepad device, velocity-command
+    debug visualization)
+  src/fauna_lab/envs/commands/controllable/walk.py, commands/uniform/walk.py (velocity-command
+    debug visualization)
+  src/fauna_lab/envs/commands/vis_utils.py (velocity-to-arrow helper)
+  src/fauna_lab/envs/articulation/current_limited.py (joint stiffness and damping setters)
+  src/fauna_lab/envs/sync_free_buffers.py (CircularBuffer and DelayBuffer methods)
+  src/fauna_lab/envs/utils/capture_safe_delay_buffer.py (DelayBuffer interface)
+  src/fauna_lab/envs/ui/labeled_visualizer.py (live visualizer)
+  src/fauna_lab/envs/mdp/events/randomization.py (rigid-body mass and center-of-mass events)
+  The environment configurations (scenes, terrains, events, rewards) follow the structure and
+  some default values of Isaac Lab's locomotion task templates.
+
+- RSL-RL (https://github.com/leggedrobotics/rsl_rl)
+  Copyright (c) 2021-2025, ETH Zurich and NVIDIA CORPORATION. BSD-3-Clause.
+  src/fauna_lab/rl/fauna_on_policy_runner.py (on-policy runner)
+  src/fauna_lab/rl/vanilla/vanilla_ppo.py, vanilla_rollout_storage.py (PPO and rollout storage)
+  src/fauna_lab/rl/normalization.py (empirical observation normalization)
+  src/fauna_lab/rl/him/him_ppo.py, him_rollout_storage.py (PPO and rollout storage for HIM)
+  Portions of these files, marked in their headers:
+  src/fauna_lab/rl/utils.py (get_activation)
+  src/fauna_lab/rl/wandb_writer.py (W&B log writer constructor)
+
+The BSD 3-Clause License text is reproduced in each of these files' upstream repositories and
+below:
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted
+  provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this list of
+     conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of
+     conditions and the following disclaimer in the documentation and/or other materials provided
+     with the distribution.
+  3. Neither the name of the copyright holder nor the names of its contributors may be used to
+     endorse or promote products derived from this software without specific prior written
+     permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+  IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+  FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+  WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Users install Isaac Lab, Isaac Sim, rsl_rl, PyTorch and the NVIDIA CUDA libraries themselves; they
+are not distributed with this software and remain under their own licenses.

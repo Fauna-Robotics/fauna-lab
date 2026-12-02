@@ -1,0 +1,48 @@
+# Compliant walk (FIM). Paths are relative to the repository root.
+environment:
+  robot:
+    root_pos: [0, 0, 0.7]
+    root_orient: [1, 0, 0, 0]
+    usd_path: "assets/robots/sprout/robot_legs_only.usd"
+  n_history: 6
+
+training:
+  task: "Sprout-Compliant-Walk-Env-v0"
+  seed: 42
+  num_iterations: 20000
+  device: "cuda:0"
+  num_envs: 4096
+  disable_fabric: false
+  run_name: ""
+  resume_train_params:
+    resume_training: false
+    run_name: ""
+    checkpoint: "model_*"
+
+experiment:
+  log_path: "logs"
+  group: "sprout-compliant-walk"
+
+inference:
+  time_lag: 0
+  task: "Sprout-Compliant-Walk-Env-Play-v0"
+  device: "cpu"
+  num_envs: 1
+  run_name: ""
+  checkpoint: "model_*"
+  disable_fabric: false
+  episode_length: 50000
+  logging_decimation: 4
+  joint_action_bias:
+    joint_names: ["waist", "shoulder", "elbow", "wrist", "gripper"]
+    bias_limit: 0.5
+    bias_stiffness: 0.175
+  max_total_current: 20
+
+exporting:
+  export_path: null
+  log_commit_hash: true
+  command_ranges:
+    vx_range: [-0.5, .65]
+    vy_range: [-0.5, 0.5]
+    wz_range: [-1.25, 1.25]
