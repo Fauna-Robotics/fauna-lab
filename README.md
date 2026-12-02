@@ -192,60 +192,19 @@ The full contract, including how the robot computes each observation, is in
 [`src/fauna_lab/deploy/README.md`](src/fauna_lab/deploy/README.md). Validation does not check
 whether the policy walks: test that in simulation before running it on a robot.
 
-### Deploy to the robot
+### Deploy to a robot
 
-The robot runs your policies in its `custom-motor-control` service, which replaces the built-in
-modes with your own state machine while it runs. It reads a custom policies folder:
-`state_machine.json`, which maps each of your modes to a bundle, plus the bundles. The service mounts
-the folder at `/workspace/custom_policies/`, so a mode names its bundle by that path, for example
-`/workspace/custom_policies/walk/`. `--custom-policies DIR` writes the bundle to `DIR/<mode>/` and adds the
-mode (named after the config, or `--mode NAME`) to `DIR/state_machine.json`, creating it if needed,
-so one folder can hold several policies:
+If you have a Sprout, export into a custom policies folder and check it before copying it over:
 
 ```bash
 just export configs/walk.yaml --load-model ... --custom-policies logs/custom_policies
-just export configs/compliant-walk.yaml --load-model ... --custom-policies logs/custom_policies
-```
-
-A new mode takes the next free gamepad index (the first takes `0`, which the robot requires) and can
-switch to and from every other mode in the file; exporting again into an existing mode only replaces
-its bundle. Edit the file by hand for anything else, for example transition preconditions, then
-check the folder:
-
-```bash
 just validate logs/custom_policies
 ```
 
-This checks `state_machine.json` against
-[`src/fauna_lab/deploy/state_machine.schema.json`](src/fauna_lab/deploy/state_machine.schema.json)
-and the rules below, and validates every bundle it names. Point your editor at the schema to check
-the file as you edit it. Copy the folder to the robot over SSH:
-
-```bash
-scp -r logs/custom_policies/. <user>@<robot>:/var/lib/fauna/custom_policies/
-```
-
-Put the robot in Damped, stop the robot's `motor-control` service with its Admin API (on the robot:
-`curl -X POST http://localhost:10050/services/stop -H "Content-Type: application/json"` with
-`-d '{"services": ["motor-control"], "force": true}'`), then turn **Custom Motor Control** on in
-the companion app's Services page. To go back, turn **Custom Motor Control** off and **Motor
-Control** on. The robot refuses to run both at once; the robot developer kit's Custom Policies page
-has the full commands. It reads the folder when the service starts, so restart
-`custom-motor-control` after copying new files.
-
-If the file or a bundle it names is invalid, the service exits at startup with the reason in its log
-(`docker logs fauna-custom-motor-control-1 2>&1 | grep -E -A1 "Loading state machine config|CRASH"` on the robot).
-`just validate` checks:
-
-- The file has `"schema_version": 1`, the version this robot software reads.
-- Mode names are lowercase letters, digits and underscores, starting with a letter.
-- Every mode names a `policy` folder under `/workspace/custom_policies/`, ending in `/`, that exists
-  in the folder.
-- Transitions and `finish_transition` go only to modes in the same file; the robot's built-in modes
-  are not available while your state machine runs.
-- One mode has `gamepad_index` `0`; indexes are `0` to `15` and used once each.
-- Only the keys in the schema are allowed, so a misspelled key is an error.
-- Every bundle is a valid bundle for this robot.
+The folder holds `state_machine.json`, which maps each of your modes to a bundle and is checked
+against [`src/fauna_lab/deploy/state_machine.schema.json`](src/fauna_lab/deploy/state_machine.schema.json),
+plus the bundles. Copying it to the robot and running it with the Custom Motor Control service is
+covered on the Custom Policies page of the Fauna developer documentation, available to Sprout owners.
 
 ## Example policies
 
