@@ -1,0 +1,112 @@
+runner_class: fauna_lab.rl.fauna_on_policy_runner:FaunaOnPolicyRunner
+vec_env_wrapper: fauna_lab.rl.him.him_vecenv_wrapper:HIMRslRlVecEnvWrapper
+seed: 42
+device: cuda:0
+num_steps_per_env: 100
+max_iterations: 40000
+save_interval: 100
+logger: tensorboard
+load_run: .*
+load_checkpoint: model_.*.pt
+empirical_normalization: false
+policy: null
+algorithm:
+  class_name: FIMPPO
+  num_learning_epochs: 5
+  num_mini_batches: 4
+  learning_rate: 0.001
+  schedule: adaptive
+  gamma: 0.99
+  lam: 0.95
+  entropy_coef: 0.01
+  desired_kl: 0.01
+  max_grad_norm: 1.0
+  value_loss_coef: 1.0
+  use_clipped_value_loss: true
+  clip_param: 0.2
+  symmetry: true
+  symmetry_beta: 0.5
+  symmetry_beta_schedule: null
+  optimizer: adam
+  weight_decay: 0.0
+clip_actions: null
+experiment_name: fim_ppo_runner
+run_name: ""
+neptune_project: isaaclab
+wandb_project: isaaclab
+resume: false
+resume_warmup_steps: 200
+adaptive_norm_min_rate: null
+freeze_unlearned_obs_norm: true
+action_std_curriculum: null
+exporter: fauna_lab.rl.inference.fim:FIMPolicyWrapper
+actor_critic:
+  class_name: FIMActorCritic
+  class_fn: fauna_lab.rl.fim.fim_actor_critic:FIMActorCritic
+  estimator:
+    obs:
+      - velocity_commands
+      - base_ang_vel
+      - projected_gravity
+      - joint_pos
+      - joint_vel
+      - last_actions
+    target_obs:
+      - base_ang_vel
+      - projected_gravity
+      - joint_pos
+      - joint_vel
+      - last_actions
+      - base_lin_vel
+      - left_foot_height_scan
+      - right_foot_height_scan
+    estimated_obs:
+      - base_lin_vel
+      - left_foot_height_scan
+      - right_foot_height_scan
+    n_latents: 16
+    num_prototype: 32
+    mlp_hidden_dims: !!python/tuple
+      - 128
+      - 64
+    activation_fn: elu
+    max_grad_norm: 10.0
+    beta: 0.0
+    learning_rate: 0.001
+    temperature: 3.0
+    device: cpu
+  actor:
+    mlp_hidden_dims: !!python/tuple
+      - 512
+      - 256
+      - 128
+    activation_fn: elu
+  critic:
+    mlp_hidden_dims: !!python/tuple
+      - 512
+      - 256
+      - 128
+    activation_fn: elu
+  action_lim: 15.0
+  cmd_lim: 5.0
+  init_noise_std: 1.0
+  fixed_noise_std: false
+  num_value_heads: 1
+  device: cpu
+  inverse_estimator:
+    obs:
+      - base_ang_vel
+      - projected_gravity
+      - joint_pos
+      - joint_vel
+      - last_actions
+    estimated_actions:
+      - velocity_commands
+    mlp_hidden_dims: !!python/tuple
+      - 128
+      - 64
+    activation_fn: elu
+    max_grad_norm: 10.0
+    learning_rate: 0.001
+    device: cpu
+init_at_random_ep_len: true

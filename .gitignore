@@ -1,0 +1,10 @@
+/logs/
+/wandb/
+/outputs/
+__pycache__/
+.venv/
+.pytest_cache/
+/core
+# The robot model textures (stored in LFS).
+!assets/robots/**/*.png
+.ruff_cache/

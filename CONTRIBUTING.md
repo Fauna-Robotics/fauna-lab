@@ -1,59 +1,52 @@
-# Contributing Guidelines
+# Contributing
 
-Thank you for your interest in contributing to our project. Whether it's a bug report, new feature, correction, or additional
-documentation, we greatly value feedback and contributions from our community.
+Thank you for your interest in contributing to fauna-lab. Bug reports, fixes, improvements and
+documentation are all welcome.
 
-Please read through this document before submitting any issues or pull requests to ensure we have all the necessary
-information to effectively respond to your bug report or contribution.
+## Reporting bugs and requesting features
 
+Use the GitHub issue tracker. Check the existing open and recently closed issues first. A useful
+report includes:
 
-## Reporting Bugs/Feature Requests
+- the config and command you ran, and what you expected to happen;
+- the full error output;
+- your environment: Docker image or uv environment, GPU and driver version, and any local changes.
 
-We welcome you to use the GitHub issue tracker to report bugs or suggest features.
+Report security issues as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
-When filing an issue, please check existing open, or recently closed, issues to make sure somebody else hasn't already
-reported the issue. Please try to include as much information as you can. Details like these are incredibly useful:
+## Pull requests
 
-* A reproducible test case or series of steps
-* The version of our code being used
-* Any modifications you've made relevant to the bug
-* Anything unusual about your environment or deployment
+1. Work against the latest `main`, and check the open pull requests so you don't duplicate work.
+   For a large change, open an issue first to discuss it.
+2. Keep the change focused on one thing; don't reformat unrelated code.
+3. Run the checks that CI runs, which need no GPU:
 
+   ```bash
+   just lint    # ruff check and ruff format --check
+   just test    # the unit tests
+   ```
 
-## Contributing via Pull Requests
-Contributions via pull requests are much appreciated. Before sending us a pull request, please ensure that:
+   If you change `pyproject.toml`, regenerate the lock with `just lock`. A change to training,
+   running or exporting should also pass `just smoke`, which needs an NVIDIA GPU.
+4. Sign off every commit (see below), then open a pull request and respond to review comments.
 
-1. You are working against the latest source on the *main* branch.
-2. You check existing open, and recently merged, pull requests to make sure someone else hasn't addressed the problem already.
-3. You open an issue to discuss any significant work - we would hate for your time to be wasted.
+## Developer Certificate of Origin
 
-To send us a pull request, please:
+Every commit must be signed off to certify that you wrote it or otherwise have the right to submit
+it under this project's license, as set out in the
+[Developer Certificate of Origin](https://developercertificate.org/). Add the sign-off with
+`git commit -s`, which appends a line with your name and email:
 
-1. Fork the repository.
-2. Modify the source; please focus on the specific change you are contributing. If you also reformat all the code, it will be hard for us to focus on your change.
-3. Ensure local tests pass.
-4. Commit to your fork using clear commit messages.
-5. Send us a pull request, answering any default questions in the pull request interface.
-6. Pay attention to any automated CI failures reported in the pull request, and stay involved in the conversation.
-
-GitHub provides additional document on [forking a repository](https://help.github.com/articles/fork-a-repo/) and
-[creating a pull request](https://help.github.com/articles/creating-a-pull-request/).
-
-
-## Finding contributions to work on
-Looking at the existing issues is a great way to find something to contribute on. As our projects, by default, use the default GitHub issue labels (enhancement/bug/duplicate/help wanted/invalid/question/wontfix), looking at any 'help wanted' issues is a great place to start.
-
-
-## Code of Conduct
-This project has adopted the [Amazon Open Source Code of Conduct](https://aws.github.io/code-of-conduct).
-For more information see the [Code of Conduct FAQ](https://aws.github.io/code-of-conduct-faq) or contact
-opensource-codeofconduct@amazon.com with any additional questions or comments.
-
-
-## Security issue notifications
-If you discover a potential security issue in this project we ask that you notify AWS/Amazon Security via our [vulnerability reporting page](http://aws.amazon.com/security/vulnerability-reporting/). Please do **not** create a public github issue.
-
+```
+Signed-off-by: Your Name <you@example.com>
+```
 
 ## Licensing
 
-See the [LICENSE](LICENSE) file for our project's licensing. We will ask you to confirm the licensing of your contribution.
+See [LICENSE](LICENSE) and [NOTICE](NOTICE). Contributions are licensed under the Apache License
+2.0, except contributions to `assets/`, which are licensed under the Creative Commons Attribution
+4.0 International license (see [assets/LICENSE](assets/LICENSE)).
+
+## Code of Conduct
+
+This project has adopted the [Amazon Open Source Code of Conduct](CODE_OF_CONDUCT.md).

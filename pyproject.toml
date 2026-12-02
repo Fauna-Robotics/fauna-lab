@@ -1,0 +1,86 @@
+[project]
+name = "fauna-lab"
+version = "0.1.0"
+description = "Train and export reinforcement-learning policies for the Sprout robot in Isaac Lab."
+requires-python = ">=3.10"
+dependencies = ["sprout-motor-params"]
+
+[project.optional-dependencies]
+# Training, play and export, on top of Isaac Lab 3.0.0 (which provides torch and isaaclab; neither
+# is on PyPI in a form that installs next to Isaac Sim). Lower bounds only, so installing into
+# Isaac Lab's interpreter keeps the versions it ships.
+train = [
+  "gitpython>=3.1",
+  "gymnasium>=1.0",
+  "h5py>=3.10",
+  "numpy>=1.26",
+  "onnx>=1.16",
+  "onnxscript>=0.2",
+  "pandas>=2.0",
+  "pillow>=10.0",
+  "prettytable>=3.3",
+  "psutil>=5.9",
+  "pyyaml>=6.0",
+  "rsl-rl-lib==5.5.1",
+  "scipy>=1.11",
+  "tensorboard>=2.15",
+  "tqdm>=4.66",
+  "trimesh>=4.0",
+  "wandb>=0.17",
+]
+
+[dependency-groups]
+# The bundle validator's tests build small ONNX graphs.
+test = ["onnx>=1.16"]
+# Isaac Lab 3.0.0 on Isaac Sim 6.2 from pip, for running without Docker: `uv sync --group sim`.
+# A group rather than an extra, so projects that depend on fauna-lab never install Isaac Sim. The
+# last three are Isaac Sim dependencies whose wheels are only on NVIDIA's index (see the sources).
+sim = [
+  "fauna-lab[train]",
+  "isaaclab[isaacsim]==3.0.0",
+  "isaacsim-extscache-kit",
+  "isaacsim-extscache-kit-sdk",
+  "opencv-python-headless-noffmpeg",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fauna_lab"]
+
+[tool.uv.workspace]
+members = ["packages/sprout-motor-params"]
+
+[tool.uv]
+# Isaac Sim 6.2's kernel pins urllib3==2.7.0 and Isaac Lab 3.0.0 needs >=2.8.0; the Docker image
+# runs 2.8.0.
+override-dependencies = ["urllib3>=2.8.0"]
+
+[tool.uv.dependency-groups]
+sim = { requires-python = "==3.12.*" }
+
+[[tool.uv.index]]
+name = "nvidia"
+url = "https://pypi.nvidia.com"
+explicit = true
+
+[tool.uv.sources]
+sprout-motor-params = { workspace = true }
+isaacsim-extscache-kit = { index = "nvidia" }
+isaacsim-extscache-kit-sdk = { index = "nvidia" }
+opencv-python-headless-noffmpeg = { index = "nvidia" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages/sprout-motor-params/tests"]
+addopts = "-ra --strict-markers --strict-config"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "SIM", "I", "TC004", "TC005"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["fauna_lab", "sprout_motor_params"]
