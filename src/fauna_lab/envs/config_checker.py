@@ -15,8 +15,8 @@ ENVIRONMENT_CONFIG_KEYS = {
     "seed": 42,
     "custom_actuators": False,
     "actuator_overrides": None,  # Per-joint overrides for effort/saturation/velocity limits
-    # EnvCfg attributes to set when training, by dotted path (e.g. "sim.physics.gpu_heap_capacity"),
-    # as train.py --override does; --override wins over these.
+    # EnvCfg attributes to set, by dotted path (e.g. "sim.physics.gpu_heap_capacity"), as train.py --override
+    # does; --override wins over these. Inference applies them too, and skips one only its play env cfg refuses.
     "env_cfg_overrides": None,
     "disable_events": None,  # Event term names to drop from env_cfg.events (ablations)
     "terrain_type": None,
@@ -122,8 +122,8 @@ INFERENCE_VIDEO_CONFIG_KEYS = {
     "camera_eye": [2.5, -2.5, 1.5],
     "camera_lookat": [0.0, 0.0, 0.0],
     "resolution": [1280, 720],  # [width, height] in pixels
-    # When True, build the env with render_mode="rgb_array" and the camera locked on
-    # through env_cfg.viewer, but no recorder: the caller captures frames itself.
+    # When True, add the video camera but no recorder: the caller captures frames
+    # itself, e.g. through fauna_lab.envs.video.kit_frame_source.
     "manual_capture": False,
 }
 

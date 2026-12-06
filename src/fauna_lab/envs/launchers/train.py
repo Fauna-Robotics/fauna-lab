@@ -24,6 +24,7 @@ from fauna_lab.envs.utils.utils import (
     save_json_data,
     size_physx_buffers,
 )
+from fauna_lab.envs.video import ClipRecorder
 
 # wandb Run IDs must match ``[A-Za-z0-9_-]`` (rejects dots, spaces, ...). wandb Artifact
 # names are permissive of ``.`` too, but we sanitize *both* on this stricter alphabet so a
@@ -234,6 +235,42 @@ class TrainLauncher(Launcher):
         # doesn't resolve to wandb.
         if self._resolved_logger == "wandb" and not os.environ.get("WANDB_RUN_ID"):
             os.environ["WANDB_RUN_ID"] = f"{timestamp}_{_sanitize_run_name(run_name)}"
+
+    def _create_env_and_runner(self) -> None:
+        self._align_video_to_checkpoints()
+        super()._create_env_and_runner()
+
+    def _env_steps_per_iteration(self) -> int | None:
+        steps = getattr(self._agent_cfg, "num_steps_per_env", None)
+        return steps if isinstance(steps, int) and steps > 0 else None
+
+    def _align_video_to_checkpoints(self) -> None:
+        """Make ``inference_video.interval`` 0 record one clip per checkpoint: the runner takes
+        ``num_steps_per_env`` env steps per iteration and saves every ``save_interval`` iterations.
+
+        Exact for a fresh run. A resumed run counts env steps from its own start, resume warm-up
+        steps included.
+        """
+        video_cfg = self._exp_cfg["inference_video"]
+        if not video_cfg["enabled"] or video_cfg["interval"] != 0:
+            return
+        steps = self._env_steps_per_iteration()
+        save_interval = getattr(self._agent_cfg, "save_interval", None)
+        if steps is None or not (isinstance(save_interval, int) and save_interval > 0):
+            omni.log.warn(
+                "The runner cfg has no positive num_steps_per_env and save_interval to align checkpoint "
+                "videos to; recording a single clip from step 0. Set inference_video.interval for a cadence."
+            )
+            return
+        video_cfg["interval"] = save_interval * steps
+        omni.log.info(f"Checkpoint video: a {video_cfg['length']}-frame clip every {video_cfg['interval']} env steps.")
+
+    def _clip_recorder(self, **kwargs) -> ClipRecorder:
+        # A clip starting in iteration i is video_<i>.mp4, after the checkpoint model_<i>.pt.
+        steps = self._env_steps_per_iteration()
+        if steps is not None:
+            kwargs["clip_name"] = lambda step: f"video_{step // steps}"
+        return super()._clip_recorder(**kwargs)
 
     def _resume_checkpoint_source(self) -> str:
         """Configured resume checkpoint, before it is fetched."""

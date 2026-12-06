@@ -16,11 +16,12 @@ from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry  # type: ignor
 
 from fauna_lab.envs import paths
 from fauna_lab.envs.config_checker import check_config
+from fauna_lab.envs.config_overrides import ConfigOverrideError, apply_overrides
 from fauna_lab.envs.headless import HEADLESS
 from fauna_lab.envs.utils.utils import (
+    apply_eval_mode_edits,
     modify_env_decimation,
     modify_env_from_config,
-    modify_env_viewer_for_video,
     modify_terrain_generator,
 )
 from fauna_lab.envs.video import ClipRecorder, add_video_visualizer, kit_frame_source
@@ -88,6 +89,34 @@ def resolve_inference_resume_path(exp_cfg: dict, run_name: str, checkpoint_overr
     return resume_path
 
 
+def _apply_env_cfg_overrides(env_cfg, overrides: dict | None, training_task: str | None = None) -> list[str]:
+    """Apply ``environment.env_cfg_overrides`` as training does; returns the paths applied.
+
+    One the play env cfg refuses is skipped, with a warning, if the training task's env cfg takes it: a play task may
+    drop or replace what a training override targets, such as a reward term. Any other refusal raises.
+    """
+    applied = []
+    training_cfg = None
+    for path, value in dict(overrides or {}).items():
+        try:
+            apply_overrides(env_cfg, {path: value})
+        except ConfigOverrideError as err:
+            if training_task is None:
+                raise
+            if training_cfg is None:
+                training_cfg = load_cfg_from_registry(training_task, "env_cfg_entry_point")
+            try:
+                apply_overrides(training_cfg, {path: value})
+            except ConfigOverrideError:
+                raise err from None
+            print(f"[WARN] Inference skips environment.env_cfg_overrides {path!r}: {err.reason}")
+        else:
+            applied.append(path)
+    if applied:
+        print(f"[INFO] Inference applied environment.env_cfg_overrides: {applied}")
+    return applied
+
+
 def build_inference_env_and_agent_cfg(exp_cfg: dict):
     """Build the env/agent configs for inference style runs (eval-mode)."""
     ensure_tasks_registered()
@@ -101,6 +130,10 @@ def build_inference_env_and_agent_cfg(exp_cfg: dict):
     task = exp_cfg["inference"]["task"]
 
     env_cfg = modify_env_from_config(exp_cfg=exp_cfg, env_cfg=env_cfg, eval_mode=True)
+    if _apply_env_cfg_overrides(
+        env_cfg, exp_cfg.get("environment", {}).get("env_cfg_overrides"), exp_cfg.get("training", {}).get("task")
+    ):
+        apply_eval_mode_edits(exp_cfg, env_cfg)
 
     env_cfg = modify_terrain_generator(env_cfg, exp_cfg["inference"]["terrain_generator"])
     env_cfg, decimation_multiplier = modify_env_decimation(env_cfg, exp_cfg["inference"]["logging_decimation"])
@@ -242,17 +275,11 @@ class Launcher(ABC):
         record_video = video_cfg["enabled"]
         manual_capture = video_cfg.get("manual_capture", False)
 
-        if record_video and manual_capture:
-            self._env_cfg = modify_env_viewer_for_video(self._env_cfg, video_cfg)
-        elif record_video:
+        if record_video:
             self._env_cfg = add_video_visualizer(self._env_cfg, video_cfg, headless=HEADLESS)
 
         ensure_tasks_registered()
-        self._env = gym.make(
-            self._task,
-            cfg=self._env_cfg,
-            render_mode="rgb_array" if record_video and manual_capture else None,
-        )  # type: ignore
+        self._env = gym.make(self._task, cfg=self._env_cfg)  # type: ignore
 
         validation.check_all_joints_have_actuators(self._env)
 
@@ -276,7 +303,7 @@ class Launcher(ABC):
             omni.log.info(f"Recording inference video to: {video_folder}")
             self._env = _RecordClips(
                 self._env,
-                ClipRecorder(
+                self._clip_recorder(
                     frame_source=kit_frame_source(self._env, video_cfg),
                     folder=video_folder,
                     length=video_length,
@@ -293,6 +320,10 @@ class Launcher(ABC):
             log_dir=self._runner_log_dir,
             device=self._agent_cfg.device,
         )
+
+    def _clip_recorder(self, **kwargs) -> ClipRecorder:
+        """The ``inference_video`` recorder; a launcher overrides it to name clips or act on each one written."""
+        return ClipRecorder(**kwargs)
 
     def update_log_start_time(self) -> None:
         current_time = datetime.now(timezone.utc)

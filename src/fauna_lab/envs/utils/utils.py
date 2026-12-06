@@ -120,17 +120,19 @@ def size_physx_buffers(env_cfg) -> None:
 # Extra steps, run in order: ``fn(exp_cfg, env_cfg, eval_mode)``. Code that adds config keys registers
 # the step that applies them. ``ENV_BUILD_MODIFIERS`` run at the end of modify_env_from_config's own
 # steps (robot USD, spawn pose, terrain); ``ENV_CFG_MODIFIERS`` at the end of
-# apply_env_overrides_from_config.
+# apply_env_overrides_from_config. ``ENV_EVAL_MODIFIERS``, ``fn(exp_cfg, env_cfg)``, are idempotent
+# eval-mode edits run at the end of apply_eval_mode_edits.
 ENV_BUILD_MODIFIERS: list = []
 ENV_CFG_MODIFIERS: list = []
+ENV_EVAL_MODIFIERS: list = []
 
 # ``hook(events_cfg, name) -> bool`` for each ``environment.disable_events`` entry: True when the hook
 # removed the term itself (a term that only works together with others removes them all, or raises).
 EVENT_DISABLE_HOOKS: list = []
 
 
-def register_env_cfg_modifier(modifier, *, build: bool = False) -> None:
-    (ENV_BUILD_MODIFIERS if build else ENV_CFG_MODIFIERS).append(modifier)
+def register_env_cfg_modifier(modifier, *, build: bool = False, eval_only: bool = False) -> None:
+    (ENV_EVAL_MODIFIERS if eval_only else ENV_BUILD_MODIFIERS if build else ENV_CFG_MODIFIERS).append(modifier)
 
 
 def modify_env_from_config(exp_cfg, env_cfg, eval_mode=False):
@@ -219,14 +221,13 @@ def apply_env_overrides_from_config(exp_cfg, env_cfg, eval_mode=False, default_s
     Args:
         exp_cfg: the experiment config.
         env_cfg: the env config, mutated in place.
-        eval_mode: apply the inference-time block (perturbation events off, current cap).
+        eval_mode: apply :func:`apply_eval_mode_edits`.
         default_seed: seed used when ``environment.seed`` is unset or null; ``None`` draws one.
 
     Returns:
         ``env_cfg``.
     """
     environment = exp_cfg.get("environment", {})
-    inference = exp_cfg.get("inference", {})
 
     if environment.get("n_history") is not None:
         env_cfg.n_history = environment["n_history"]
@@ -254,22 +255,7 @@ def apply_env_overrides_from_config(exp_cfg, env_cfg, eval_mode=False, default_s
     print(f"[INFO] Using environment seed: {env_cfg.seed}")
 
     if eval_mode:
-        # eval: disable external perturbation events
-        if hasattr(env_cfg.events, "push_robot"):
-            env_cfg.events.push_robot = None
-        if hasattr(env_cfg.events, "add_base_mass"):
-            env_cfg.events.add_base_mass = None
-
-        max_total_current = inference.get("max_total_current")
-        if hasattr(env_cfg.scene.robot, "max_total_current") and max_total_current is not None:
-            # When warn_max_current is enabled, disable current limiting in the articulation
-            # by using a very large value, so that warnings can be printed instead
-            if inference.get("warn_max_current", False):
-                env_cfg.scene.robot.max_total_current = 1e9
-                # The warning reads data.current, which a disabled limit alone stops maintaining.
-                env_cfg.scene.robot.track_current = True
-            else:
-                env_cfg.scene.robot.max_total_current = max_total_current
+        apply_eval_mode_edits(exp_cfg, env_cfg)
 
     for modifier in ENV_CFG_MODIFIERS:
         modifier(exp_cfg, env_cfg, eval_mode)
@@ -277,19 +263,30 @@ def apply_env_overrides_from_config(exp_cfg, env_cfg, eval_mode=False, default_s
     return env_cfg
 
 
-def modify_env_viewer_for_video(env_cfg, video_cfg: dict):
-    """Lock the viewer camera onto a scene asset for 3rd-person video capture.
+def apply_eval_mode_edits(exp_cfg, env_cfg) -> None:
+    """Turn the perturbation events off, set the ``inference`` current cap, then run ``ENV_EVAL_MODIFIERS``.
 
-    No-op when ``env_cfg`` has no ``viewer`` attribute. Camera placement comes
-    from the ``inference_video`` config so reframing doesn't require a code edit.
+    Idempotent: the inference builder runs it again after ``environment.env_cfg_overrides``.
     """
-    if not hasattr(env_cfg, "viewer"):
-        return env_cfg
-    env_cfg.viewer.origin_type = "asset_root"
-    env_cfg.viewer.asset_name = video_cfg["camera_asset"]
-    env_cfg.viewer.eye = tuple(video_cfg["camera_eye"])
-    env_cfg.viewer.lookat = tuple(video_cfg["camera_lookat"])
-    return env_cfg
+    inference = exp_cfg.get("inference", {})
+    if hasattr(env_cfg.events, "push_robot"):
+        env_cfg.events.push_robot = None
+    if hasattr(env_cfg.events, "add_base_mass"):
+        env_cfg.events.add_base_mass = None
+
+    max_total_current = inference.get("max_total_current")
+    if hasattr(env_cfg.scene.robot, "max_total_current") and max_total_current is not None:
+        # When warn_max_current is enabled, disable current limiting in the articulation
+        # by using a very large value, so that warnings can be printed instead
+        if inference.get("warn_max_current", False):
+            env_cfg.scene.robot.max_total_current = 1e9
+            # The warning reads data.current, which a disabled limit alone stops maintaining.
+            env_cfg.scene.robot.track_current = True
+        else:
+            env_cfg.scene.robot.max_total_current = max_total_current
+
+    for modifier in ENV_EVAL_MODIFIERS:
+        modifier(exp_cfg, env_cfg)
 
 
 def modify_terrain_generator(env_cfg, terrain_cfg: dict | None = None):

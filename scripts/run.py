@@ -6,7 +6,8 @@
     python scripts/run.py --config configs/walk.yaml --load-model logs/sprout-walk/<run>/model_1000.pt
 
 Without ``--load-model`` the latest checkpoint of ``inference.run_name`` under
-``experiment.log_path/experiment.group`` is used. Press P to pause and R to reset.
+``experiment.log_path/experiment.group`` is used. The Kit viewer opens unless ``--headless`` or
+``--viz none`` is passed. Press P to pause and R to reset.
 """
 
 import argparse
@@ -18,7 +19,7 @@ parser.add_argument("--config", required=True, help="Path to the YAML config fil
 parser.add_argument("--load-model", default=None, help="Path to a model_*.pt checkpoint.")
 parser.add_argument("--run-name", default=None, help="Override inference.run_name.")
 parser.add_argument("--max-steps", type=int, default=None, help="Stop after this many control steps.")
-args, simulation_app = launch(parser)
+args, simulation_app = launch(parser, default_visualizer=["kit"])
 
 import torch  # noqa: E402
 
@@ -51,7 +52,8 @@ def main() -> None:
         step += 1
 
     launcher.terminate()
+    print(f"run.py: stepped {step // launcher.decimation_multiplier} control steps", flush=True)
 
 
 if __name__ == "__main__":
-    run(main, simulation_app)
+    run(main)
