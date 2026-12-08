@@ -31,6 +31,9 @@ ROS_OBSERVATION_SUFFIX = "_ros"
 def _set_up_bias_joint_params(joint_params, exp_cfg, num_envs, device):
     joint_params["biased_joint_names"] = exp_cfg["inference"]["joint_action_bias"]["joint_names"]
     joint_params["action_bias_limit"] = exp_cfg["inference"]["joint_action_bias"]["bias_limit"]
+    joint_params["action_bias_compliance_threshold"] = exp_cfg["inference"]["joint_action_bias"].get(
+        "compliance_threshold"
+    )
     # Use action_joint_names (the joints we actually control) instead of joint_names (all joints)
     action_joint_names = joint_params.get("action_joint_names", joint_params["joint_names"])
     joint_params["biased_joint_ids"] = [

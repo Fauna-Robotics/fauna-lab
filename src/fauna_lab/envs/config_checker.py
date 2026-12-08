@@ -76,6 +76,8 @@ INFERENCE_CONFIG_KEYS = {
         "joint_names": [],
         "bias_limit": 0.0,
         "bias_stiffness": 0.0,
+        # Bias only envs whose compliance command exceeds this; None biases unconditionally.
+        "compliance_threshold": None,
     },
     "num_period_timesteps": 1.0,
     "terrain_generator": {
