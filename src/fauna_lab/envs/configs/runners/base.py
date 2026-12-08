@@ -138,6 +138,19 @@ class FaunaRslRlPpoAlgorithmCfg(LegacyRslRlPpoAlgorithmCfg):
     weight_decay: float = 0.0
     """Weight decay for the PPO optimizer (use with ``optimizer="adamw"``). ``0.0`` = off."""
 
+    lr_decay: str | None = None
+    """A decay in the runner's ``LR_DECAYS`` (``"linear"``, ...): with the ``"fixed"`` schedule, take the learning rate
+    from ``learning_rate`` to ``lr_decay_final`` over ``lr_decay_iterations`` (> 0) from ``lr_decay_start_iteration``,
+    then hold it."""
+
+    lr_decay_iterations: int = 0
+
+    lr_decay_final: float = 0.0
+
+    lr_decay_start_iteration: int | None = None
+    """Absolute iteration the decay starts at (``learning_rate`` before it). ``None`` = the run's first iteration,
+    i.e. the resumed one."""
+
 
 @configclass
 class ActionStdCurriculumCfg:

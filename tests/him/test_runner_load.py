@@ -1,7 +1,8 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""``FaunaOnPolicyRunner.load`` unpickles tensors and plain containers only."""
+"""``FaunaOnPolicyRunner.load`` unpickles tensors and plain containers only, and hands the checkpoint to its load hooks
+before restoring it."""
 
 from __future__ import annotations
 
@@ -56,3 +57,20 @@ def test_tensors_and_containers_load(tmp_path):
     with contextlib.suppress(AttributeError):
         FaunaOnPolicyRunner.load(runner, path, load_optimizer=False)
     assert torch.equal(loaded["model"]["w"], state["w"])
+
+
+def test_the_load_hooks_edit_the_checkpoint_before_it_is_restored(tmp_path, monkeypatch):
+    path = tmp_path / "model.pt"
+    torch.save({"model_state_dict": {"w": torch.ones(2)}, "iter": 3}, path)
+    runner, loaded = _runner()
+    calls = []
+
+    def hook(hook_runner, loaded_dict, hook_path):
+        calls.append((hook_runner, hook_path))
+        loaded_dict["model_state_dict"]["w"] *= 2
+
+    monkeypatch.setattr(runner_module, "CHECKPOINT_LOAD_HOOKS", [hook])
+    with contextlib.suppress(AttributeError):
+        FaunaOnPolicyRunner.load(runner, path, load_optimizer=False)
+    assert calls == [(runner, path)]
+    assert torch.equal(loaded["model"]["w"], torch.full((2,), 2.0))

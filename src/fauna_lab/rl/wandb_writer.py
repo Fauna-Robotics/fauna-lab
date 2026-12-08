@@ -53,7 +53,9 @@ def _supported_settings() -> dict:
 
 
 class FaunaWandbLogWriter(WandbLogWriter):
-    """:class:`~rsl_rl.utils.WandbLogWriter` with a version-tolerant constructor."""
+    """:class:`~rsl_rl.utils.WandbLogWriter` with a version-tolerant constructor, which never
+    uploads source code, checkpoints or other files to W&B: checkpoints stay in the run
+    directory, and W&B records them only as references to it."""
 
     def __init__(self, log_dir: str, project_name: str) -> None:
         if wandb is None:
@@ -67,7 +69,14 @@ class FaunaWandbLogWriter(WandbLogWriter):
             entity=os.environ.get("WANDB_USERNAME") or None,
             name=os.path.split(log_dir)[-1],
             config={"log_dir": log_dir},
+            save_code=False,
             **_supported_settings(),
         )
 
         self.logged_videos: set[str] = set()
+
+    def save_model(self, model_path: str, it: int) -> None:
+        """A no-op: the upstream writer uploads every checkpoint with ``wandb.save``."""
+
+    def save_file(self, path: str) -> None:
+        """A no-op: the upstream writer uploads the file with ``wandb.save``."""

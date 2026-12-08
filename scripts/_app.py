@@ -14,9 +14,10 @@ from pathlib import Path
 import yaml
 
 
-def launch(parser: argparse.ArgumentParser):
+def launch(parser: argparse.ArgumentParser, default_visualizer: list[str] | None = None):
     """Parse ``parser`` (plus the Isaac Lab app flags) and start the simulator.
 
+    ``default_visualizer`` stands in for ``--viz`` when neither it nor ``--headless`` is passed.
     Returns ``(args, simulation_app)``.
     """
     from isaaclab.app import AppLauncher
@@ -29,10 +30,16 @@ def launch(parser: argparse.ArgumentParser):
     # Import-time guards in fauna_lab read HEADLESS too, so set it before importing it.
     if args.fauna_headless:
         os.environ["HEADLESS"] = "1"
+    elif default_visualizer is not None and args.visualizer is None:
+        args.visualizer = list(default_visualizer)
     config = getattr(args, "config", None)
     if config and (load_config(config).get("inference_video") or {}).get("enabled"):
         # The recorder's camera renders through Replicator, which only the camera-enabled app loads.
         args.enable_cameras = True
+    # omni.kit.telemetry runs its startup tasks on background threads, which can segfault Kit
+    # during startup (in getenv under XOpenDisplay, or in std::regex). NVIDIA's
+    # skipDeferredStartup runs those tasks serially; telemetry stays on.
+    args.kit_args = f"{args.kit_args or ''} --/exts/omni.kit.telemetry/skipDeferredStartup=true".strip()
     simulation_app = AppLauncher(args).app
     return args, simulation_app
 
@@ -42,13 +49,24 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def run(main, simulation_app) -> None:
-    """Call ``main``, exiting 1 if it raises."""
+def run(main) -> None:
+    """Call ``main``, then end the process: status 0 on success, 1 if it raises.
+
+    The process ends with ``os._exit`` rather than ``simulation_app.close()``, which can hang
+    after the work is done and can also turn a failure into status 0.
+    """
+    code = 0
     try:
         main()
-    except Exception:
+    except SystemExit as e:
+        if isinstance(e.code, int):
+            code = e.code
+        elif e.code is not None:
+            print(e.code, file=sys.stderr)
+            code = 1
+    except BaseException:
         traceback.print_exc(file=sys.stderr)
-        sys.exit(1)
-    # Closing the app ends the process with status 0, so it is closed only after a success.
-    if simulation_app.is_running():
-        simulation_app.close()
+        code = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

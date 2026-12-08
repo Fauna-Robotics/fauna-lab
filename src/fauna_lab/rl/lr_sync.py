@@ -7,8 +7,13 @@ import torch
 
 
 def set_optimizer_lr(optimizer: torch.optim.Optimizer, lr) -> None:
+    """Set every param group's ``lr``; a tensor ``lr``, such as a rollout engine's shared device rate, is filled in
+    place."""
     for group in optimizer.param_groups:
-        group["lr"] = lr
+        if torch.is_tensor(group["lr"]):
+            group["lr"].fill_(lr)
+        else:
+            group["lr"] = lr
 
 
 def follow_learning_rate(holder, lr) -> None:

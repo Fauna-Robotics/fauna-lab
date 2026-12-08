@@ -714,12 +714,17 @@ class PolicyWrapper(nn.Module, ABC):
 
         return scaled_actions
 
-    def _bias_actions(self, actions: torch.Tensor) -> torch.Tensor:
+    def _bias_actions(self, actions: torch.Tensor, inputs: dict[str, torch.Tensor]) -> torch.Tensor:
         """Bias actions toward the default pose if they exceed the bias limit.
 
-        The default pose is assumed to be the zero vector in the action space.
+        The default pose is assumed to be the zero vector in the action space. With an
+        ``action_bias_compliance_threshold`` set, the bias applies only to envs whose
+        ``compliance`` command is strictly above it.
         """
         mask = actions.abs() > self._joint_params["action_bias_limit"]
+        compliance_threshold = self._joint_params.get("action_bias_compliance_threshold")
+        if compliance_threshold is not None:
+            mask = mask & (inputs["compliance"] > compliance_threshold)
 
         bias = -self.action_bias_stiffness * actions * mask
         return actions + bias
@@ -769,7 +774,7 @@ class PolicyWrapper(nn.Module, ABC):
         actions, est_obs = self.inference(normalized_obs)
         actions, est_obs = actions.detach(), est_obs.detach()
 
-        actions = self._bias_actions(actions)
+        actions = self._bias_actions(actions, inputs)
 
         # Post-process the outputs (includes torque/current computation)
         post_processed_actions = self._postprocess_actions(actions, inputs)

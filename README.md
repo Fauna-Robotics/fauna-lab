@@ -129,9 +129,10 @@ just run configs/walk.yaml --load-model assets/checkpoints/walk/model.pt
 
 Runs a trained policy in the simulator, without the robot's deploy runtime. Without
 `--load-model`, the latest checkpoint of the latest run under the config's `log_path`/`group` is
-used. Press P to pause and R to reset. `just run` opens the viewer on the host's X display, which
-must accept connections from the container (for example `xhost +local:docker`); pass `--headless`
-to run without it.
+used. Press P to pause and R to reset. `just run` opens the Kit viewer on the host's X display,
+which must accept connections from the container (for example `xhost +local:docker`); pass
+`--headless` or `--viz none` to run without it, or `--viz <types>` to pick other Isaac Lab
+visualizers.
 
 ### Record a video
 

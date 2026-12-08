@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import statistics
@@ -19,6 +20,7 @@ from fauna_lab.rl.fim.fim_actor_critic import FIMActorCritic
 from fauna_lab.rl.fim.fim_ppo import FIMPPO
 from fauna_lab.rl.him.him_actor_critic import HIMActorCritic
 from fauna_lab.rl.him.him_ppo import HIMPPO
+from fauna_lab.rl.lr_sync import follow_learning_rate
 from fauna_lab.rl.normalization import FREEZE_UNLEARNED_WARNING, freeze_unlearned_pair, make_obs_normalizer
 from fauna_lab.rl.optimizers import reassert_config_hparams
 from fauna_lab.rl.resource_monitor import get_system_resources, log_system_resources, reset_peak_memory_stats
@@ -36,6 +38,8 @@ logger = logging.getLogger(__name__)
 #   ``resolve_reward_components``: a staticmethod ``(term_names, groups, task_components, device)``
 #       partitioning the reward terms; the runner then gives the critic one value head per component
 #       and the env publishes per-term rewards.
+#   ``init_storage(..., image_shape=...)`` and ``act(obs, critic_obs, images)``: to train an
+#       actor-critic whose cfg sets ``image_group``, the observation group of the frames it reads.
 PPOS = {
     "HIMPPO": HIMPPO,
     "FIMPPO": FIMPPO,
@@ -48,6 +52,7 @@ ACTOR_CRITICS = {
 # Builds a replacement training loop as ``factory(runner) -> engine | None``; code that provides one
 # registers it here. An engine runs the rollout (``collect``), ``compute_returns`` and ``update`` in
 # place of the eager loop, and wraps checkpointing (``checkpoint_view``, ``on_checkpoint_loaded``).
+# ``collect`` hands the algorithm no frames, so the runner refuses an engine for an image actor.
 ROLLOUT_ENGINE_FACTORY = None
 
 # Builds per-run training hooks as ``factory(runner) -> hook | None``; code that provides one registers
@@ -62,9 +67,42 @@ TRAINING_HOOK_FACTORY = None
 # code that registers flips for further observation terms installs a ``SymmetryManager`` subclass here.
 SYMMETRY_MANAGER_CLASS = SymmetryManager
 
+# Called as ``hook(runner, loaded_dict, path)`` by ``load`` right after it reads a checkpoint, before any of it
+# is restored; a hook may edit ``loaded_dict`` in place. Code that adapts checkpoints to a changed model
+# registers one here.
+CHECKPOINT_LOAD_HOOKS: list = []
+
+# The decays ``algorithm.lr_decay`` names, as ``decay(iteration, start_iteration, num_iterations, start_value,
+# end_value)``; code that provides another schedule registers it here.
+LR_DECAYS = {"linear": linear_ramp}
+
 
 def _training_hook(runner):
     return TRAINING_HOOK_FACTORY(runner) if TRAINING_HOOK_FACTORY is not None else None
+
+
+def _lr_decay_schedule(alg_cfg: dict):
+    """Pop ``algorithm.lr_decay*`` off ``alg_cfg``: ``(decay, start iteration, iterations, final)``, or ``None``."""
+    kind = alg_cfg.pop("lr_decay", None)
+    iterations = alg_cfg.pop("lr_decay_iterations", 0)
+    final = alg_cfg.pop("lr_decay_final", 0.0)
+    start = alg_cfg.pop("lr_decay_start_iteration", None)
+    if kind is None:
+        if (iterations, final, start) != (0, 0.0, None):
+            raise ValueError(
+                "algorithm.lr_decay_iterations, lr_decay_final and lr_decay_start_iteration need algorithm.lr_decay, "
+                f"got {iterations}, {final} and {start}"
+            )
+        return None
+    if kind not in LR_DECAYS:
+        raise ValueError(f"algorithm.lr_decay={kind!r}: expected one of {sorted(LR_DECAYS)} or None")
+    if alg_cfg.get("schedule") != "fixed":
+        raise ValueError(f"algorithm.lr_decay needs schedule 'fixed', got {alg_cfg.get('schedule')!r}")
+    if iterations <= 0 or final < 0.0:
+        raise ValueError(
+            f"algorithm.lr_decay needs lr_decay_iterations > 0 and lr_decay_final >= 0, got {iterations} and {final}"
+        )
+    return LR_DECAYS[kind], start, int(iterations), float(final)
 
 
 def _pad_optimizer_param_groups(saved_sd: dict, optimizer: torch.optim.Optimizer) -> dict:
@@ -156,6 +194,9 @@ class FaunaOnPolicyRunner:
         # Pop the symmetry_beta curriculum (see FaunaRslRlPpoAlgorithmCfg.symmetry_beta_schedule)
         # before the ctor splat: it is a runner-applied schedule, not a PPO ctor arg.
         symmetry_beta_schedule = self.alg_cfg.pop("symmetry_beta_schedule", None)
+        # The runner-applied learning-rate decay (see FaunaRslRlPpoAlgorithmCfg.lr_decay).
+        self._config_learning_rate = self.alg_cfg["learning_rate"]
+        self._lr_decay = _lr_decay_schedule(self.alg_cfg)
         gcr_kwargs = {"reward_components": self.reward_components} if self.reward_components is not None else {}
         self.alg = alg_class(
             actor_critic,
@@ -175,6 +216,14 @@ class FaunaOnPolicyRunner:
             self._symmetry_beta_schedule = sorted(
                 (int(threshold), float(beta)) for threshold, beta in symmetry_beta_schedule
             )
+        # The observation group of an image actor's frames: handed to the algorithm every step, and its
+        # shape to the storage.
+        self.image_group = getattr(self.cfg.actor_critic, "image_group", None)
+        storage_kwargs = {}
+        if self.image_group is not None:
+            storage_kwargs["image_shape"] = tuple(
+                self.env.unwrapped.observation_manager.group_obs_dim[self.image_group]
+            )
         self.num_steps_per_env = self.cfg.num_steps_per_env
         self.save_interval = self.cfg.save_interval
         self.empirical_normalization = self.cfg.empirical_normalization
@@ -190,12 +239,20 @@ class FaunaOnPolicyRunner:
             self.obs_normalizer = torch.nn.Identity()
             self.critic_obs_normalizer = torch.nn.Identity()
 
+        params = inspect.signature(self.alg.init_storage).parameters
+        missing = sorted(set(storage_kwargs) - set(params))
+        if missing and not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            raise TypeError(
+                f"{type(actor_critic).__name__} reads frames from observation group {self.image_group!r}, but "
+                f"{type(self.alg).__name__}.init_storage takes no {', '.join(missing)}."
+            )
         self.alg.init_storage(
             self.env.num_envs,
             self.num_steps_per_env,
             (num_policy_obs,),
             (num_critic_obs,),
             (self.env.num_actions,),
+            **storage_kwargs,
         )
 
         self.log_dir = log_dir
@@ -220,6 +277,11 @@ class FaunaOnPolicyRunner:
 
         # None keeps the eager loop.
         self.rollout_engine = ROLLOUT_ENGINE_FACTORY(self) if ROLLOUT_ENGINE_FACTORY is not None else None
+        if self.rollout_engine is not None and self.image_group is not None:
+            raise TypeError(
+                f"{type(actor_critic).__name__} reads frames from observation group {self.image_group!r}, but the "
+                f"rollout engine {type(self.rollout_engine).__name__} hands the algorithm none."
+            )
 
     def _resolve_reward_components(self, resolve_reward_components):
         """Resolve the GCR reward-component partition against this env's active terms.
@@ -280,6 +342,7 @@ class FaunaOnPolicyRunner:
         obs, infos = self.env.get_observations()
         critic_obs = infos["observations"].get("critic", obs)
         obs, critic_obs = obs.to(self.device), critic_obs.to(self.device)
+        images = self._images(infos)
 
         # Warm up on resume.  A fresh env has zero-filled delay buffers,
         # observation history, and last_actions.  The pre-warm-up episode_length_buf
@@ -300,9 +363,10 @@ class FaunaOnPolicyRunner:
             self.eval_mode()
             with torch.inference_mode():
                 for _ in range(warmup_steps):
-                    actions = self.alg.actor_critic.act_inference(obs)
+                    actions = self.alg.actor_critic.act_inference(obs, *images)
                     obs, _, dones, infos = self.env.step(actions)
                     obs = self.obs_normalizer(obs)
+                    images = self._images(infos)
                     if "critic" in infos["observations"]:
                         critic_obs = self.critic_obs_normalizer(infos["observations"]["critic"])
                     else:
@@ -326,6 +390,7 @@ class FaunaOnPolicyRunner:
             obs, infos = self.env.get_observations()
             critic_obs = infos["observations"].get("critic", obs)
             obs, critic_obs = obs.to(self.device), critic_obs.to(self.device)
+            images = self._images(infos)
 
         self.train_mode()  # switch to train mode (for dropout for example)
 
@@ -404,12 +469,13 @@ class FaunaOnPolicyRunner:
                     done_rew_buf: list = []
                     done_len_buf: list = []
                     for _ in range(self.num_steps_per_env):
-                        actions = self.alg.act(obs, critic_obs)
+                        actions = self.alg.act(obs, critic_obs, *images)
                         if observe_step_infos is not None:
                             observe_step_infos(infos)
 
                         obs, rewards, dones, infos = self.env.step(actions)
                         obs = self.obs_normalizer(obs)
+                        images = self._images(infos)
 
                         if "critic" in infos["observations"]:
                             critic_obs = self.critic_obs_normalizer(infos["observations"]["critic"])
@@ -485,6 +551,10 @@ class FaunaOnPolicyRunner:
             # learning iteration (continues across resume), so a breakpoint keyed at
             # e.g. 40000 fires immediately on a run resumed at iteration 40000.
             self._apply_symmetry_beta_schedule(it)
+            if self._lr_decay is not None:
+                decay, begin, iterations, final = self._lr_decay
+                begin = start_iter if begin is None else begin
+                follow_learning_rate(self.alg, decay(it, begin, iterations, self._config_learning_rate, final))
 
             log_dict = self.rollout_engine.update() if self.rollout_engine is not None else self.alg.update()
 
@@ -521,6 +591,12 @@ class FaunaOnPolicyRunner:
         checkpoint_metadata = hook.checkpoint_metadata() if hook is not None else {}
         last_iter = self.current_learning_iteration - 1
         self.save(os.path.join(self.log_dir, f"model_{last_iter}.pt"), infos=checkpoint_metadata)
+
+    def _images(self, infos: dict) -> tuple[torch.Tensor, ...]:
+        """The image actor's frames as ``(frames,)``; ``()`` without an image group."""
+        if self.image_group is None:
+            return ()
+        return (infos["observations"][self.image_group].to(self.device),)
 
     def _apply_symmetry_beta_schedule(self, iteration: int) -> None:
         """Set ``self.alg.symmetry_beta`` from the iteration-keyed curriculum, if any.
@@ -781,6 +857,8 @@ class FaunaOnPolicyRunner:
         # (code included) is refused. A subclass that saves other types lists them in CHECKPOINT_SAFE_GLOBALS.
         with torch.serialization.safe_globals(list(self.CHECKPOINT_SAFE_GLOBALS)):
             loaded_dict = torch.load(path, map_location=self.device, weights_only=True)
+        for hook in CHECKPOINT_LOAD_HOOKS:
+            hook(self, loaded_dict, path)
         self.alg.actor_critic.load_state_dict(
             loaded_dict["model_state_dict"],
         )
@@ -895,8 +973,8 @@ class FaunaOnPolicyRunner:
         if self.cfg.empirical_normalization:
             if device is not None:
                 self.obs_normalizer.to(device)
-            policy = lambda x: self.alg.actor_critic.act_inference(  # noqa: E731
-                self.obs_normalizer(x)
+            policy = lambda x, *images: self.alg.actor_critic.act_inference(  # noqa: E731
+                self.obs_normalizer(x), *images
             )
         return policy
 
