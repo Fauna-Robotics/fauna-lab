@@ -35,9 +35,12 @@ test = ["onnx>=1.16"]
 # Isaac Lab 3.0.0 on Isaac Sim 6.2 from pip, for running without Docker: `uv sync --group sim`.
 # A group rather than an extra, so projects that depend on fauna-lab never install Isaac Sim. The
 # last three are Isaac Sim dependencies whose wheels are only on NVIDIA's index (see the sources).
+# imageio-ffmpeg provides the ffmpeg that inference video recording uses (fauna_lab.envs.video); the
+# Isaac Sim image ships it, but the pip install of Isaac Sim does not.
 sim = [
   "fauna-lab[train]",
   "isaaclab[isaacsim]==3.0.0",
+  "imageio-ffmpeg>=0.5",
   "isaacsim-extscache-kit",
   "isaacsim-extscache-kit-sdk",
   "opencv-python-headless-noffmpeg",
