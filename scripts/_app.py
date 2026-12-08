@@ -36,6 +36,10 @@ def launch(parser: argparse.ArgumentParser, default_visualizer: list[str] | None
     if config and (load_config(config).get("inference_video") or {}).get("enabled"):
         # The recorder's camera renders through Replicator, which only the camera-enabled app loads.
         args.enable_cameras = True
+    # omni.kit.telemetry runs its startup tasks on background threads, which can segfault Kit
+    # during startup (in getenv under XOpenDisplay, or in std::regex). NVIDIA's
+    # skipDeferredStartup runs those tasks serially; telemetry stays on.
+    args.kit_args = f"{args.kit_args or ''} --/exts/omni.kit.telemetry/skipDeferredStartup=true".strip()
     simulation_app = AppLauncher(args).app
     return args, simulation_app
 
