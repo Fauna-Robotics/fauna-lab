@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 if TYPE_CHECKING:
     from isaaclab.physics import PhysicsCfg
+    from isaaclab_newton.physics import NewtonCfg
 
 
 PhysicsBackend = Literal["physx", "newton"]
@@ -52,6 +53,11 @@ T = TypeVar("T")
 
 NEWTON_INSTALL_HOOKS: list[Callable[[], None]] = []
 """Extra idempotent Newton patches :func:`newton_physics` installs, registered by packages built on fauna_lab."""
+
+NEWTON_CFG_MODIFIERS: list[Callable[[NewtonCfg], NewtonCfg | None]] = []
+"""Steps :func:`newton_physics` runs in order on the cfg it builds, registered by packages built on fauna_lab.
+
+A step edits the cfg in place and returns None, or returns the cfg to use in its place."""
 
 
 @functools.cache
@@ -107,6 +113,8 @@ def newton_physics(njmax: int = 200, nconmax: int = 100, use_cuda_graph: bool = 
     decimation loop (actuators, solver, sensors) into a Newton Warp CUDA graph. It only
     takes the full-loop path when every actuator is graph-safe; otherwise fauna's
     current-limited actuator model runs eagerly outside the graph.
+
+    The cfg then passes through :data:`NEWTON_CFG_MODIFIERS`.
     """
     from isaaclab_newton.physics import (  # noqa: PLC0415
         MJWarpSolverCfg,
@@ -131,7 +139,7 @@ def newton_physics(njmax: int = 200, nconmax: int = 100, use_cuda_graph: bool = 
     mujoco_contacts = newton_uses_mujoco_contacts()
     if mujoco_contacts:
         install_mujoco_plane_ground()
-    return NewtonCfg(
+    physics = NewtonCfg(
         solver_cfg=MJWarpSolverCfg(
             njmax=njmax,
             nconmax=nconmax,
@@ -147,6 +155,11 @@ def newton_physics(njmax: int = 200, nconmax: int = 100, use_cuda_graph: bool = 
         use_cuda_graph=use_cuda_graph,
         default_shape_cfg=NewtonShapeCfg(margin=0.01),
     )
+    for modify in NEWTON_CFG_MODIFIERS:
+        modified = modify(physics)
+        if modified is not None:
+            physics = modified
+    return physics
 
 
 def backend_physics(
