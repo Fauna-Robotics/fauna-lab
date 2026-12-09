@@ -26,8 +26,9 @@ Report security issues as described in [SECURITY.md](SECURITY.md), not in a publ
    just test    # the unit tests
    ```
 
-   If you change `pyproject.toml`, regenerate the lock with `just lock`. A change to training,
-   running or exporting should also pass `just smoke`, which needs an NVIDIA GPU.
+   CI also builds the Docker image; check a change to `docker/` with `just build`. If you change
+   `pyproject.toml`, regenerate the lock with `just lock`. A change to training, running or
+   exporting should also pass `just smoke`, which needs an NVIDIA GPU.
 4. Sign off every commit (see below), then open a pull request and respond to review comments.
 
 ## Developer Certificate of Origin
