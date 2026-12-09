@@ -36,7 +36,7 @@ mostly Fauna code with adapted portions carry both headers.
   src/fauna_lab/rl/him/him_ppo.py, him_rollout_storage.py (PPO and rollout storage for HIM)
   Portions of these files, marked in their headers:
   src/fauna_lab/rl/utils.py (get_activation)
-  src/fauna_lab/rl/wandb_writer.py (W&B log writer constructor)
+  src/fauna_lab/rl/wandb_writer.py (W&B log writer constructor and video logging)
 
 The BSD 3-Clause License text is reproduced in each of these files' upstream repositories and
 below:

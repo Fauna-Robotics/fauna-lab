@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Portions adapted from rsl_rl (https://github.com/leggedrobotics/rsl_rl):
-# WandbLogWriter.__init__.
+# WandbLogWriter.__init__ and save_video.
 # Copyright (c) 2021-2025, ETH Zurich and NVIDIA CORPORATION. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import inspect
 import os
+from pathlib import Path
 
 from rsl_rl.utils import WandbLogWriter
 from torch.utils.tensorboard import SummaryWriter
@@ -55,7 +56,7 @@ def _supported_settings() -> dict:
 class FaunaWandbLogWriter(WandbLogWriter):
     """:class:`~rsl_rl.utils.WandbLogWriter` with a version-tolerant constructor, which never
     uploads source code, checkpoints or other files to W&B: checkpoints stay in the run
-    directory, and W&B records them only as references to it."""
+    directory, and W&B records them only as references to it. Training clips are logged as media."""
 
     def __init__(self, log_dir: str, project_name: str) -> None:
         if wandb is None:
@@ -73,10 +74,12 @@ class FaunaWandbLogWriter(WandbLogWriter):
             **_supported_settings(),
         )
 
-        self.logged_videos: set[str] = set()
-
     def save_model(self, model_path: str, it: int) -> None:
         """A no-op: the upstream writer uploads every checkpoint with ``wandb.save``."""
 
     def save_file(self, path: str) -> None:
         """A no-op: the upstream writer uploads the file with ``wandb.save``."""
+
+    def save_video(self, video: Path, it: int) -> None:
+        """Log ``video`` at step ``it``, captioned with its name, which for a training clip names its checkpoint."""
+        wandb.log({"video": wandb.Video(str(video), caption=video.stem)}, step=it)
