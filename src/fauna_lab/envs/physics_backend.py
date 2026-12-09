@@ -88,6 +88,7 @@ def physx_physics(**overrides: Any) -> PhysicsCfg:
     from isaaclab_physx.physics import PhysxCfg  # noqa: PLC0415
 
     from fauna_lab.envs._camera_convention_compat import install_camera_convention_full_fp32
+    from fauna_lab.envs._cpu_fabric_compat import install_cpu_fabric_updates_for_kit
     from fauna_lab.envs._default_gains_compat import install_default_gains_from_actuators
     from fauna_lab.envs._default_snapshot_compat import install_default_snapshot_at_init
     from fauna_lab.envs._physx_compat import install_physx_env_id_replication
@@ -96,6 +97,7 @@ def physx_physics(**overrides: Any) -> PhysicsCfg:
     install_camera_convention_full_fp32()
     install_quat_apply_pair_rows()
     install_physx_env_id_replication()
+    install_cpu_fabric_updates_for_kit()
     install_default_gains_from_actuators()
     install_default_snapshot_at_init()
     return PhysxCfg(**{"enable_external_forces_every_iteration": False, **overrides})
