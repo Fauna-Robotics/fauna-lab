@@ -270,7 +270,21 @@ class TrainLauncher(Launcher):
         steps = self._env_steps_per_iteration()
         if steps is not None:
             kwargs["clip_name"] = lambda step: f"video_{step // steps}"
+        kwargs["on_clip"] = self._on_clip
         return super()._clip_recorder(**kwargs)
+
+    def _on_clip(self, path: Path) -> None:
+        """Log a written clip to the runner's writer, if it takes videos (W&B does)."""
+        save_video = getattr(getattr(self._runner, "writer", None), "save_video", None)
+        iteration = getattr(self._runner, "current_learning_iteration", None)
+        if save_video is None or iteration is None:
+            return
+        # Logged at the iteration being collected, not the one the clip is named for: a clip ends
+        # iterations after it starts, and W&B drops a step below the last one logged.
+        try:
+            save_video(path, iteration)
+        except Exception as err:  # noqa: BLE001
+            omni.log.warn(f"Logging training clip {path} failed: {err}")
 
     def _resume_checkpoint_source(self) -> str:
         """Configured resume checkpoint, before it is fetched."""
@@ -306,3 +320,12 @@ class TrainLauncher(Launcher):
 
     def terminate(self) -> None:
         self._env.close()
+        # After env.close(), which writes the last clip. SimulationApp.close() exits through os._exit, so
+        # wandb's own atexit finish never runs and the last logged step would be lost.
+        stop = getattr(getattr(self._runner, "writer", None), "stop", None)
+        if stop is None:
+            return
+        try:
+            stop()
+        except Exception as err:  # noqa: BLE001
+            omni.log.warn(f"Stopping the training log writer failed: {err}")

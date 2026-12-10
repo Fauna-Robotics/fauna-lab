@@ -44,9 +44,7 @@ jobs:
       # The unit tests, including the import allowlist check. None of them start Isaac Sim.
       - run: uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --index https://download.pytorch.org/whl/cpu pytest -q
 
-  # The image needs more disk than a standard runner has, so it is built only on a manual run.
   docker:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
