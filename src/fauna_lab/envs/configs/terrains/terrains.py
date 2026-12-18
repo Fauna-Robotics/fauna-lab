@@ -15,7 +15,7 @@ from fauna_lab.envs.configs.terrains.obstacle_field import ObstacleTerrainGenera
 from fauna_lab.envs.configs.terrains.random_boxes import MeshRandomBoxesTerrainCfg, MeshSingleBoxTerrainCfg
 from fauna_lab.envs.configs.terrains.random_obstacles import MeshRandomObstaclesTerrainCfg
 from fauna_lab.envs.configs.terrains.stair_bridges import MeshStairBridgesTerrainCfg
-from fauna_lab.envs.configs.terrains.stair_obstacles import StairObstaclesCfg
+from fauna_lab.envs.configs.terrains.stair_obstacles import StairObstaclesCfg, StairWallsCfg
 from fauna_lab.envs.configs.terrains.stairway_to_heaven import MeshAscendingStairsTerrainCfg
 from fauna_lab.envs.configs.terrains.stairway_to_hell import MeshDescendingStairsTerrainCfg
 
@@ -911,6 +911,26 @@ def get_stairs_terrain_generator_up_down_stage2():
     )
 
 
+def get_stairs_terrain_generator_up_down_stage2_walls():
+    """``up_down_stairs`` with walls along the stair edges (:class:`StairWallsCfg`), and stairs at least 0.85 m wide."""
+    cfg = get_stairs_terrain_generator_up_down_stage2()
+    for sub in cfg.sub_terrains.values():
+        if isinstance(sub, (MeshAscendingStairsTerrainCfg, MeshDescendingStairsTerrainCfg)):
+            sub.walls = StairWallsCfg()
+            sub.width_range = (max(sub.width_range[0], 0.85), sub.width_range[1])
+    return cfg
+
+
+def get_stairs_terrain_generator_descent_stage2_walls():
+    """``stairway_to_hell`` with walls along the stair edges (:class:`StairWallsCfg`); stairs at least 0.85 m wide."""
+    cfg = get_stairs_terrain_generator_descent_stage2()
+    for sub in cfg.sub_terrains.values():
+        if isinstance(sub, MeshDescendingStairsTerrainCfg):
+            sub.walls = StairWallsCfg()
+            sub.width_range = (max(sub.width_range[0], 0.85), sub.width_range[1])
+    return cfg
+
+
 def get_stairs_terrain_generator_up_down_step_to_stage2():
     """``up_down_stairs`` with the ascending step heights starting at 5 cm and the spawn 0.3 m before the first
     stair edge. At that spawn distance, the toes start ~0.25 m (one tread) short of the edge."""
@@ -1195,8 +1215,12 @@ def get_terrain_generator(terrain_type):
         return get_stairs_terrain_generator_stage1_mixed()
     elif terrain_type in ("descending_stairs", "stairway_to_hell"):
         return get_stairs_terrain_generator_descent_stage2()
+    elif terrain_type == "stairway_to_hell_walls":
+        return get_stairs_terrain_generator_descent_stage2_walls()
     elif terrain_type == "up_down_stairs":
         return get_stairs_terrain_generator_up_down_stage2()
+    elif terrain_type == "up_down_stairs_walls":
+        return get_stairs_terrain_generator_up_down_stage2_walls()
     elif terrain_type == "up_down_stairs_step_to":
         return get_stairs_terrain_generator_up_down_step_to_stage2()
     elif terrain_type == "up_down_stairs_obstacles":

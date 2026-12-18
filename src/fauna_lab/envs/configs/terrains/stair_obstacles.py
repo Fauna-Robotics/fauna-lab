@@ -12,7 +12,9 @@ Each part mesh stores its volume under ``mesh.metadata[OBSTACLE_PART_KEY]``, whi
 :class:`~fauna_lab.envs.configs.terrains.obstacle_field.ObstacleTerrainGenerator` collects.
 
 A segment can also get a wall along either edge, each side drawn on its own. A wall's inner face is
-the stair edge, so the obstacles' lanes stay as they are. Each wall mesh stores its box under
+the stair edge, so the obstacles' lanes stay as they are. The walls of :class:`StairObstaclesCfg` have
+flat tops a set height above the segment's highest tread; the top of a :class:`StairWallsCfg` wall runs
+a drawn height above the stair's pitch line. Each wall mesh stores the box that bounds it under
 ``mesh.metadata[WALL_KEY]``.
 """
 
@@ -112,6 +114,21 @@ class StairObstaclesCfg:
     """Thickness (m) of a wall across the stairs."""
 
 
+@configclass
+class StairWallsCfg:
+    """Walls along the edges of a staircase, each side of each segment drawn on its own."""
+
+    probability: float = 0.7
+    """Probability in ``[0, 1]`` that a segment gets a wall along its left (+Y) edge; its right edge is drawn on
+    its own. Changing it only toggles walls; the stairs and the other walls' heights stay the same."""
+
+    height_range: tuple[float, float] = (1.0, 4.0)
+    """Min and max height (m) of a wall's top above the stair's pitch line, drawn per wall."""
+
+    thickness: float = 0.15
+    """Thickness (m) of a wall across the stairs."""
+
+
 class Tread(NamedTuple):
     """A flat stretch of a segment's walking surface, ``[x_start, x_end)`` along X."""
 
@@ -146,7 +163,9 @@ class StairObstacle(NamedTuple):
 
 
 class StairWall(NamedTuple):
-    """An axis-aligned box: a segment's wall along one stair edge, or a transverse piece joining it to the next."""
+    """An axis-aligned box: a segment's wall along one stair edge, or a transverse piece joining it to the next.
+
+    A wall whose top follows the pitch line (:class:`StairWallsCfg`) records the box that bounds it."""
 
     x_min: float
     x_max: float
@@ -157,10 +176,11 @@ class StairWall(NamedTuple):
 
 
 class _SegmentWalls(NamedTuple):
-    """A segment's stair width (m), and whether it has a wall along its left (+Y) and along its right edge."""
+    """A segment's stair width (m), and the heights (m) of its walls along its left (+Y) and its right edge, ``None``
+    where it has none."""
 
     width: float
-    walls: tuple[bool, bool]
+    heights: tuple[float | None, float | None]
 
 
 def obstacle_rng(variant_seed: int, row_idx: int) -> np.random.Generator:
@@ -173,14 +193,22 @@ def tile_lane_side(variant_seed: int, row_idx: int) -> float:
     return 1.0 if np.random.default_rng([variant_seed, row_idx, _LANE_SIDE_STREAM]).random() < 0.5 else -1.0
 
 
-def _segment_walls(cfg: StairObstaclesCfg, variant_seed: int, row_idx: int, seg_idx: int) -> tuple[bool, bool]:
-    """Whether a segment has a wall along its left (+Y) and along its right edge."""
-    left, right = np.random.default_rng([variant_seed, row_idx, _WALL_STREAM, seg_idx]).random(2)
-    return bool(left < cfg.wall_probability), bool(right < cfg.wall_probability)
+def _segment_walls(
+    cfg: StairObstaclesCfg | StairWallsCfg, variant_seed: int, row_idx: int, seg_idx: int
+) -> tuple[float | None, float | None]:
+    """Heights (m) of a segment's walls along its left (+Y) and its right edge, ``None`` where it has none."""
+    rng = np.random.default_rng([variant_seed, row_idx, _WALL_STREAM, seg_idx])
+    if isinstance(cfg, StairWallsCfg):
+        present = rng.random(2) < cfg.probability
+        heights = rng.uniform(*cfg.height_range, size=2)
+    else:
+        present = rng.random(2) < cfg.wall_probability
+        heights = (cfg.wall_height, cfg.wall_height)
+    return tuple(float(h) if p else None for p, h in zip(present, heights, strict=True))
 
 
 def tile_walls(
-    cfg: StairObstaclesCfg,
+    cfg: StairObstaclesCfg | StairWallsCfg,
     variant_seed: int,
     row_idx: int,
     num_rows: int,
@@ -203,8 +231,27 @@ def tile_walls(
     return [neighbour(row_idx - 1, len(widths) - 1), *own, neighbour(row_idx + 1, 0)]
 
 
+def _pitch_line(treads: list[Tread]) -> tuple[np.ndarray, np.ndarray]:
+    """``(x, z)`` corners of a segment's pitch line, from its first tread's start to its last tread's end.
+
+    Along the flight it runs through the nosings; past them it is level with the landings. The flight's steps are
+    equal, so the first riser and the tread above or below it set the grade.
+    """
+    low, high = min(t.height for t in treads), max(t.height for t in treads)
+    x = [treads[0].x_start, treads[-1].x_end]
+    risers = [(a, b) for a, b in zip(treads, treads[1:], strict=False) if a.height != b.height]
+    if not risers:
+        return np.array(x), np.full(2, high)
+    a, b = risers[0]
+    grade = (b.height - a.height) / (b.x_end - b.x_start)
+    nosing_x, nosing_z = a.x_end, max(a.height, b.height)
+    x += [nosing_x + (level - nosing_z) / grade for level in (low, high)]
+    x = np.unique(np.clip(x, x[0], x[1]))
+    return x, np.clip(nosing_z + grade * (x - nosing_x), low, high)
+
+
 def segment_wall_meshes(
-    cfg: StairObstaclesCfg,
+    cfg: StairObstaclesCfg | StairWallsCfg,
     treads: list[Tread],
     center_y: float,
     before: _SegmentWalls | None,
@@ -214,12 +261,13 @@ def segment_wall_meshes(
     """Build a segment's walls, and the transverse pieces that join them to the walls before and after it.
 
     A wall's inner face is the stair edge. It reaches from just below the ground the stairs stand on, through any
-    side floor, to ``cfg.wall_height`` above the segment's highest tread. Where the segment before or after is
-    wider and has a wall on the same side, a piece across this segment's end, outside both stairs, closes the gap;
-    where it is narrower, the piece is in that segment's footprint and built with its walls.
+    side floor, to its height above the segment's highest tread, or with a :class:`StairWallsCfg` above the
+    segment's pitch line. Where the segment before or after is wider and has a wall on the same side, a piece
+    across this segment's end, outside both stairs, closes the gap at the greater of the two walls' heights; where
+    it is narrower, the piece is in that segment's footprint and built with its walls.
 
     Args:
-        cfg: Obstacle configuration.
+        cfg: Obstacle or wall configuration.
         treads: The segment's treads in order along X, covering the segment.
         center_y: Stair centre-Y (m).
         before: The segment before it along the stairs, ``None`` if there is none.
@@ -229,21 +277,34 @@ def segment_wall_meshes(
     Returns:
         The wall meshes, or an empty list.
     """
-    width, walls = segment
+    width, heights = segment
     x_start, x_end = treads[0].x_start, treads[-1].x_end
     bottom = min(0.0, *(t.height for t in treads)) - _EMBED_DEPTH
-    top = max(t.height for t in treads) + cfg.wall_height
-    thickness = cfg.wall_thickness
+    if isinstance(cfg, StairWallsCfg):
+        thickness = cfg.thickness
+        pitch = _pitch_line(treads)
+
+        def wall(x_min: float, x_max: float, y_a: float, y_b: float, height: float) -> trimesh.Trimesh:
+            return _pitched_wall(pitch, x_min, x_max, y_a, y_b, bottom, height)
+
+    else:
+        thickness = cfg.wall_thickness
+        highest = max(t.height for t in treads)
+
+        def wall(x_min: float, x_max: float, y_a: float, y_b: float, height: float) -> trimesh.Trimesh:
+            return _wall(x_min, x_max, y_a, y_b, bottom, highest + height)
+
     meshes = []
     for side_idx, side in enumerate((1.0, -1.0)):
-        if not walls[side_idx]:
+        height = heights[side_idx]
+        if height is None:
             continue
         edge = center_y + side * 0.5 * width
-        meshes.append(_wall(x_start, x_end, edge, edge + side * thickness, bottom, top))
+        meshes.append(wall(x_start, x_end, edge, edge + side * thickness, height))
         for neighbour, x_lo in ((before, x_start), (after, x_end - thickness)):
-            if neighbour is not None and neighbour.width > width and neighbour.walls[side_idx]:
+            if neighbour is not None and neighbour.width > width and neighbour.heights[side_idx] is not None:
                 outer = center_y + side * (0.5 * neighbour.width + thickness)
-                meshes.append(_wall(x_lo, x_lo + thickness, edge, outer, bottom, top))
+                meshes.append(wall(x_lo, x_lo + thickness, edge, outer, max(height, neighbour.heights[side_idx])))
     return meshes
 
 
@@ -256,6 +317,38 @@ def _wall(x_min: float, x_max: float, y_a: float, y_b: float, bottom: float, top
         ),
     )
     mesh.metadata[WALL_KEY] = wall
+    return mesh
+
+
+def _pitched_wall(
+    pitch: tuple[np.ndarray, np.ndarray],
+    x_min: float,
+    x_max: float,
+    y_a: float,
+    y_b: float,
+    bottom: float,
+    height: float,
+) -> trimesh.Trimesh:
+    """Closed slab over ``[x_min, x_max]`` x ``[y_a, y_b]`` from ``bottom`` up to ``height`` above the pitch line."""
+    pitch_x, pitch_z = pitch
+    x = np.concatenate(([x_min], pitch_x[(pitch_x > x_min) & (pitch_x < x_max)], [x_max]))
+    top = np.interp(x, pitch_x, pitch_z) + height
+    y_min, y_max = min(y_a, y_b), max(y_a, y_b)
+    # Each X slice is a rectangle across Y and Z; a quad between neighbouring slices covers each of its edges.
+    vertices = np.empty((len(x), 4, 3))
+    vertices[..., 0] = x[:, None]
+    vertices[..., 1] = (y_min, y_max, y_max, y_min)
+    vertices[..., 2] = np.column_stack((np.full_like(x, bottom), np.full_like(x, bottom), top, top))
+    faces = []
+    for i in range(len(x) - 1):
+        a, b = 4 * i, 4 * (i + 1)
+        for p in range(4):
+            q = (p + 1) % 4
+            faces += [(a + p, a + q, b + q), (a + p, b + q, b + p)]
+    last = 4 * (len(x) - 1)
+    faces += [(0, 2, 1), (0, 3, 2), (last, last + 1, last + 2), (last, last + 2, last + 3)]
+    mesh = trimesh.Trimesh(vertices.reshape(-1, 3), np.array(faces), process=False)
+    mesh.metadata[WALL_KEY] = StairWall(x_min, x_max, y_min, y_max, bottom, float(top.max()))
     return mesh
 
 
