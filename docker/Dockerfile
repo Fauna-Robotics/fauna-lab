@@ -10,11 +10,19 @@
 # Base images are pinned by digest; the tag in front of each digest is for reading only.
 ARG ISAACSIM_IMAGE=nvcr.io/nvidia/isaac-sim:6.2.0@sha256:a025b65a7442d56806a1cc3f5eed081caf736c24b72d62dccf68ef66945d8690
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
-FROM ${UV_IMAGE} AS uv
-FROM ${ISAACSIM_IMAGE}
-
 # The v3.0.0 tag of Isaac Lab, which pairs with the Isaac Sim version above.
 ARG ISAACLAB_COMMIT=e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4
+# The image fauna-lab is installed onto. The default, the `isaaclab` stage, installs Isaac Lab onto
+# ISAACSIM_IMAGE. Any other image must already hold that Isaac Sim at /isaac-sim, with its isaac-sim
+# group, and a git checkout of Isaac Lab ISAACLAB_COMMIT installed at /workspace/isaaclab, whose
+# _isaac_sim links to /isaac-sim; BuildKit then skips the `isaaclab` stage. The build fails when the
+# checkout is at another commit.
+ARG ISAACLAB_IMAGE=isaaclab
+FROM ${UV_IMAGE} AS uv
+
+FROM ${ISAACSIM_IMAGE} AS isaaclab
+
+ARG ISAACLAB_COMMIT
 ENV ISAACLAB_PATH=/workspace/isaaclab \
     DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-c"]
@@ -30,6 +38,21 @@ RUN ${ISAACLAB_PATH}/isaaclab.sh -p -m pip install toml \
     && ${ISAACLAB_PATH}/isaaclab.sh -p ${ISAACLAB_PATH}/tools/install_deps.py apt ${ISAACLAB_PATH}/source \
     && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip ${ISAACLAB_PATH}/isaaclab.sh --install
+
+FROM ${ISAACLAB_IMAGE}
+
+SHELL ["/bin/bash", "-c"]
+USER root
+# The license is accepted when a container starts (entrypoint.sh), not by the image, whatever
+# ISAACLAB_IMAGE sets.
+ENV ACCEPT_EULA=
+
+ARG ISAACLAB_COMMIT
+RUN commit="$(git -C /workspace/isaaclab rev-parse HEAD)" \
+    && if [ "$commit" != "$ISAACLAB_COMMIT" ]; then \
+        echo "Isaac Lab in the base image is at $commit, not ISAACLAB_COMMIT $ISAACLAB_COMMIT" >&2; \
+        exit 1; \
+    fi
 
 COPY --from=uv /uv /uvx /bin/
 
