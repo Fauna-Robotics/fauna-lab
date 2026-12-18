@@ -16,8 +16,8 @@ A segment can get a side floor (``percentage_side_floor``): a slab level with
 its bottom landing that extends ``side_floor_width`` past the steps on each
 side, so the flight ends on flat ground.
 
-A segment can also get one static obstacle (``obstacles``) and walls along its edges (``obstacles``, or
-``walls`` in their place), see :mod:`~fauna_lab.envs.configs.terrains.stair_obstacles`.
+A segment can also get one static obstacle (``obstacles``) and walls along its edges (``walls``), see
+:mod:`~fauna_lab.envs.configs.terrains.stair_obstacles`.
 
 The robot spawns on the first segment's bottom landing, at the foot of the
 tile's first flight.
@@ -173,11 +173,10 @@ def _generate_tile_segments(
     first_landing: tuple[float, float, float] = (0.0, center_y, starting_height)
     segments = _draw_tile_segments(row_idx, cfg, segment_length, num_segments)
     rng = obstacle_rng(cfg.variant_seed, row_idx) if cfg.obstacles is not None else None
-    wall_cfg = cfg.walls if cfg.walls is not None else cfg.obstacles
     walls = None
-    if wall_cfg is not None:
+    if cfg.walls is not None:
         walls = tile_walls(
-            wall_cfg,
+            cfg.walls,
             cfg.variant_seed,
             row_idx,
             cfg.num_rows,
@@ -229,7 +228,7 @@ def _generate_tile_segments(
             meshes += segment_obstacle_meshes(rng, cfg.obstacles, treads, center_y, seg.width, min_x, lane_side)
 
         if walls is not None:
-            meshes += segment_wall_meshes(wall_cfg, treads, center_y, *walls[seg_idx : seg_idx + 3])
+            meshes += segment_wall_meshes(cfg.walls, treads, center_y, *walls[seg_idx : seg_idx + 3])
 
     return meshes, first_landing
 
@@ -325,8 +324,7 @@ class MeshDescendingStairsTerrainCfg(SubTerrainBaseCfg):
     """Static obstacles on the stairs; ``None`` places none. They do not change the stairs."""
 
     walls: StairWallsCfg | None = None
-    """Walls along the stair edges, which replace those of ``obstacles``; ``None`` adds none. They do not change
-    the stairs."""
+    """Walls along the stair edges; ``None`` adds none. They do not change the stairs."""
 
     variant_seed: int = 0
     """Per-column RNG seed, combined with the row index; use a distinct value per sub-terrain.
