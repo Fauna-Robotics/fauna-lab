@@ -42,7 +42,7 @@ jobs:
           version: 2026.6.14
           sha256: 96ae1ef7b00a6ebbbec23ba1016d6e722f5e904966272f621d15326429e90d53
       # The unit tests, including the import allowlist check. None of them start Isaac Sim.
-      - run: uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --index https://download.pytorch.org/whl/cpu pytest -q
+      - run: uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --with 'usd-core>=24' --index https://download.pytorch.org/whl/cpu pytest -q
 
   docker:
     runs-on: ubuntu-latest

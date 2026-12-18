@@ -62,7 +62,7 @@ smoke: build
 
 # Unit tests and the import allowlist. Needs no GPU.
 test *args:
-    uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --index https://download.pytorch.org/whl/cpu pytest -q {{args}}
+    uv run --locked --group test --with 'pytest>=8,<9' --with 'pyyaml>=6' --with 'prettytable>=3.3' --with 'torch>=2.6' --with 'usd-core>=24' --index https://download.pytorch.org/whl/cpu pytest -q {{args}}
 
 lint:
     uvx ruff@0.15.20 check .
