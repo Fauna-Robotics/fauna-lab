@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 #       and the env publishes per-term rewards.
 #   ``init_storage(..., image_shape=...)`` and ``act(obs, critic_obs, images)``: to train an
 #       actor-critic whose cfg sets ``image_group``, the observation group of the frames it reads.
+#   ``learning_iteration``: set to the absolute learning iteration before each update.
 PPOS = {
     "HIMPPO": HIMPPO,
     "FIMPPO": FIMPPO,
@@ -551,6 +552,8 @@ class FaunaOnPolicyRunner:
             # learning iteration (continues across resume), so a breakpoint keyed at
             # e.g. 40000 fires immediately on a run resumed at iteration 40000.
             self._apply_symmetry_beta_schedule(it)
+            if hasattr(self.alg, "learning_iteration"):
+                self.alg.learning_iteration = it
             if self._lr_decay is not None:
                 decay, begin, iterations, final = self._lr_decay
                 begin = start_iter if begin is None else begin
