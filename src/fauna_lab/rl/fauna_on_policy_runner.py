@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 #       and the env publishes per-term rewards.
 #   ``init_storage(..., image_shape=...)`` and ``act(obs, critic_obs, images)``: to train an
 #       actor-critic whose cfg sets ``image_group``, the observation group of the frames it reads.
+#   ``learning_iteration``: set to the absolute learning iteration before each update.
 PPOS = {
     "HIMPPO": HIMPPO,
     "FIMPPO": FIMPPO,
@@ -551,6 +552,8 @@ class FaunaOnPolicyRunner:
             # learning iteration (continues across resume), so a breakpoint keyed at
             # e.g. 40000 fires immediately on a run resumed at iteration 40000.
             self._apply_symmetry_beta_schedule(it)
+            if hasattr(self.alg, "learning_iteration"):
+                self.alg.learning_iteration = it
             if self._lr_decay is not None:
                 decay, begin, iterations, final = self._lr_decay
                 begin = start_iter if begin is None else begin
@@ -646,9 +649,14 @@ class FaunaOnPolicyRunner:
                 else:
                     self.writer.add_scalar("Episode/" + key, value, logs["it"])
                     ep_string += f"""{f"Mean episode {key}:":>{pad}} {value:.4f}\n"""
-        mean_std = self.alg.actor_critic.std.mean()
-        if hasattr(self.alg.actor_critic, "fixed_std"):
-            mean_std = self.alg.actor_critic.fixed_std.mean()
+        actor_critic = self.alg.actor_critic
+        # An actor-critic whose sampled std is not its std parameter (e.g. floored) names it as noise_std.
+        if getattr(actor_critic, "noise_std", None) is not None:
+            mean_std = actor_critic.noise_std.mean()
+        elif hasattr(actor_critic, "fixed_std"):
+            mean_std = actor_critic.fixed_std.mean()
+        else:
+            mean_std = actor_critic.std.mean()
         fps = int(self.num_steps_per_env * self.env.num_envs / (logs["collection_time"] + logs["learn_time"]))
         for name, item in logs.items():
             if "_loss" in name:

@@ -19,6 +19,7 @@ from isaaclab.envs.mdp.events import _randomize_prop_by_op  # type: ignore
 from isaaclab.managers import SceneEntityCfg  # type: ignore
 
 from fauna_lab.envs.physics_backend import active_physics_backend
+from fauna_lab.envs.utils.device_constants import device_constant
 
 
 def randomize_default_joint_pos(
@@ -41,10 +42,8 @@ def randomize_default_joint_pos(
     """
     robot: RigidObject | BaseArticulation = env.scene[asset_cfg.name]
 
-    if env_ids is None:  # noqa: SIM108
+    if env_ids is None:
         env_ids = torch.arange(env.scene.num_envs, device=env.device)
-    else:
-        env_ids = env_ids.cpu()
 
     if asset_cfg.joint_ids == slice(None):
         joint_ids = torch.arange(robot.num_joints, dtype=torch.int, device=env.device)
@@ -82,7 +81,10 @@ def randomize_default_joint_pos(
     # Change the action term offset to influence actions
     for term in env.action_manager._terms.values():
         if hasattr(term, "_offset"):
-            term._offset = joint_pos[..., term._joint_ids].clone()
+            ids = term._joint_ids
+            if isinstance(ids, (list, tuple)):
+                ids = device_constant(ids, joint_pos.device)
+            term._offset = joint_pos[..., ids].clone()
 
 
 def randomize_rigid_body_com(

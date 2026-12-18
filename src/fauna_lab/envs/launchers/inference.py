@@ -279,6 +279,14 @@ class InferenceLauncher(Launcher):
                     f"in env(s) {exceeded_envs} with current(s) {[f'{c:.2f}A' for c in exceeded_currents]}"
                 )
 
+    def _policy_joint_names(self) -> list[str]:
+        """settings.json's ``policy_joint_names``: the order deploy builds its per-joint inputs in."""
+        return [item.replace("joint_dof_", "") for item in self._exported_policy.ordered_joint_names]
+
+    def _teleop_motor_joints(self) -> list[str]:
+        """settings.json's ``teleop_motor_joints``: the joints deploy accepts a teleop override for."""
+        return get_teleop_joint_names(self._env)
+
     def _extra_policy_settings(self) -> dict:
         """Entries added to the end of ``settings.json``."""
         return {}
@@ -308,15 +316,13 @@ class InferenceLauncher(Launcher):
         default_pose_kd = damping[0].cpu().numpy().tolist()
 
         joint_info = {
-            "policy_joint_names": [
-                item.replace("joint_dof_", "") for item in self._exported_policy.ordered_joint_names
-            ],
+            "policy_joint_names": self._policy_joint_names(),
             "action_joint_names": [item.replace("joint_dof_", "") for item in self._exported_policy.action_joint_names],
             "default_pose": self._exported_policy.default_joint_pos.cpu().numpy().tolist(),
             "default_pose_kp": default_pose_kp,
             "default_pose_kd": default_pose_kd,
             "joint_pos_action_scale": self._exported_policy.joint_pos_action_scale,
-            "teleop_motor_joints": get_teleop_joint_names(self._env),
+            "teleop_motor_joints": self._teleop_motor_joints(),
         }
 
         input_rescale_info = self._exp_cfg["exporting"]["command_ranges"]

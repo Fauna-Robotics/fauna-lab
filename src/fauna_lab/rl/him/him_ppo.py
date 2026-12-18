@@ -266,9 +266,13 @@ class HIMPPO:
     def _adapt_learning_rate(self, sigma: Tensor, old_sigma: Tensor, mu: Tensor, old_mu: Tensor) -> None:
         if self.desired_kl is None or self.schedule != "adaptive":
             return
-        kl = _mean_gaussian_kl(sigma, old_sigma, mu, old_mu)
+        kl = self._mean_kl(sigma, old_sigma, mu, old_mu)
         self.learning_rate = _kl_adapted_lr(float(self.learning_rate), kl, self.desired_kl)
         set_optimizer_lr(self.optimizer, self.learning_rate)
+
+    def _mean_kl(self, sigma: Tensor, old_sigma: Tensor, mu: Tensor, old_mu: Tensor) -> float:
+        """The mean KL from the old to the new action distribution that the adaptive schedule follows."""
+        return _mean_gaussian_kl(sigma, old_sigma, mu, old_mu)
 
     def _get_estimator_losses(self, obs: Tensor, critic_obs: Tensor, next_critic_obs: Tensor, dones=None) -> dict:
         return self.actor_critic.estimator.update(obs, next_critic_obs, lr=self.learning_rate, dones=dones)

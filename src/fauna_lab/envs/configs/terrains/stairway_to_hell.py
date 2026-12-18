@@ -16,7 +16,7 @@ A segment can get a side floor (``percentage_side_floor``): a slab level with
 its bottom landing that extends ``side_floor_width`` past the steps on each
 side, so the flight ends on flat ground.
 
-A segment can also get one static obstacle (``obstacles``), see
+A segment can also get one static obstacle (``obstacles``) and walls along its edges (``walls``), see
 :mod:`~fauna_lab.envs.configs.terrains.stair_obstacles`.
 
 The robot spawns on the first segment's bottom landing, at the foot of the
@@ -32,7 +32,16 @@ import trimesh
 from isaaclab.terrains.trimesh.mesh_terrains_cfg import SubTerrainBaseCfg
 from isaaclab.utils import configclass
 
-from .stair_obstacles import StairObstaclesCfg, Tread, obstacle_rng, segment_obstacle_meshes, tile_lane_side
+from .stair_obstacles import (
+    StairObstaclesCfg,
+    StairWallsCfg,
+    Tread,
+    obstacle_rng,
+    segment_obstacle_meshes,
+    segment_wall_meshes,
+    tile_lane_side,
+    tile_walls,
+)
 
 # Minimum box height, so surfaces at z = 0 are slabs rather than zero-height boxes.
 _MIN_COLUMN_THICKNESS = 0.1
@@ -162,9 +171,19 @@ def _generate_tile_segments(
     meshes: list[trimesh.Trimesh] = []
     current_height = starting_height
     first_landing: tuple[float, float, float] = (0.0, center_y, starting_height)
-    rng = obstacle_rng(cfg.variant_seed, row_idx) if cfg.obstacles is not None else None
-
     segments = _draw_tile_segments(row_idx, cfg, segment_length, num_segments)
+    rng = obstacle_rng(cfg.variant_seed, row_idx) if cfg.obstacles is not None else None
+    walls = None
+    if cfg.walls is not None:
+        walls = tile_walls(
+            cfg.walls,
+            cfg.variant_seed,
+            row_idx,
+            cfg.num_rows,
+            [s.width for s in segments],
+            lambda idx, seg_idx: _draw_tile_segments(idx, cfg, segment_length, num_segments)[seg_idx].width,
+        )
+
     for seg_idx, seg in enumerate(segments):
         segment_x_start = seg_idx * segment_length
         flight_x_start = segment_x_start + cfg.top_landing_length
@@ -207,6 +226,9 @@ def _generate_tile_segments(
             if cfg.obstacles.alternate_sides:
                 lane_side = tile_lane_side(cfg.variant_seed, row_idx) * (-1.0) ** seg_idx
             meshes += segment_obstacle_meshes(rng, cfg.obstacles, treads, center_y, seg.width, min_x, lane_side)
+
+        if walls is not None:
+            meshes += segment_wall_meshes(cfg.walls, treads, center_y, *walls[seg_idx : seg_idx + 3])
 
     return meshes, first_landing
 
@@ -300,6 +322,9 @@ class MeshDescendingStairsTerrainCfg(SubTerrainBaseCfg):
 
     obstacles: StairObstaclesCfg | None = None
     """Static obstacles on the stairs; ``None`` places none. They do not change the stairs."""
+
+    walls: StairWallsCfg | None = None
+    """Walls along the stair edges; ``None`` adds none. They do not change the stairs."""
 
     variant_seed: int = 0
     """Per-column RNG seed, combined with the row index; use a distinct value per sub-terrain.

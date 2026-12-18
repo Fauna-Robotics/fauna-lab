@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -14,8 +15,10 @@ import torch
 from isaaclab.envs.common import VecEnvStepReturn
 from isaaclab.envs.manager_based_env import ManagerBasedEnv as IsaacLabManagerBasedEnv
 from isaaclab.envs.manager_based_rl_env import ManagerBasedRLEnv as IsaacLabManagerBasedRLEnv
+from isaaclab.utils.version import has_kit
 
 from fauna_lab.envs._newton_compat import require_flat_mujoco_ground
+from fauna_lab.envs.guide_materials import guide_materials_dropped_at_spawn
 from fauna_lab.envs.headless import HEADLESS
 from fauna_lab.envs.physics_backend import is_newton_physics, newton_uses_mujoco_contacts
 from fauna_lab.envs.step_timer import StepTimer
@@ -37,6 +40,15 @@ STEPPER_FACTORY = None
 # ``() -> bool``: whether an env keeps Newton's folded decimation loop (see
 # ``ManagerBasedRLEnv._step_physics_per_substep``). Code that wants that option registers it here.
 KEEP_FOLDED_PHYSICS_LOOP = None
+
+
+def _kit_renders_scene() -> bool:
+    """Whether Kit populates the stage into Fabric for its renderer: an app started with cameras or a GUI."""
+    if not has_kit():
+        return False
+    import carb.settings  # noqa: PLC0415
+
+    return bool(carb.settings.get_settings().get("/app/useFabricSceneDelegate"))
 
 
 def destroy_ui_window(env: IsaacLabManagerBasedEnv) -> None:
@@ -78,7 +90,8 @@ class ManagerBasedRLEnv(IsaacLabManagerBasedRLEnv):
     ):
         if is_newton_physics(cfg.sim.physics) and newton_uses_mujoco_contacts():
             require_flat_mujoco_ground(getattr(cfg.scene, "terrain", None))
-        super().__init__(cfg=cfg, render_mode=render_mode, **kwargs)
+        with guide_materials_dropped_at_spawn(cfg.scene) if _kit_renders_scene() else contextlib.nullcontext():
+            super().__init__(cfg=cfg, render_mode=render_mode, **kwargs)
         self._step_physics_per_substep()
 
         # None runs Isaac Lab's step.
