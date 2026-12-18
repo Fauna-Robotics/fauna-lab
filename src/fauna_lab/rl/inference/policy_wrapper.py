@@ -85,7 +85,7 @@ class PolicyWrapper(nn.Module, ABC):
         self._joint_name_to_idx = {name: i for i, name in enumerate(joint_params["articulation_joint_names"])}
 
         # Build CAN bus masks for per-bus current limiting (ONNX-compatible)
-        self._can_bus_masks: list[torch.Tensor] = []
+        self._bus_mask_names: list[str] = []
         self._can_bus_limits: list[float] = []
         # Slot index into `measured_bus_currents` (NUM_CAN_BUSES-vector [CAN1..]) for each mask in insertion order.
         # Populated so the closed-loop branch can read the pre-aggregated measurement directly.
@@ -99,7 +99,7 @@ class PolicyWrapper(nn.Module, ABC):
                 if bus_mask is None:
                     continue
                 self.register_buffer(f"_can_bus_mask_{bus_idx}", bus_mask)
-                self._can_bus_masks.append(bus_mask)
+                self._bus_mask_names.append(f"_can_bus_mask_{bus_idx}")
                 self._can_bus_limits.append(current_limit)
                 self._can_bus_measured_slots.append(parse_can_bus_slot(bus_name))
 
@@ -108,7 +108,7 @@ class PolicyWrapper(nn.Module, ABC):
         # tied to the fixed NUM_CAN_BUSES-wide measured_bus_currents vector and can
         # span a robot's true bus topology. Falls back to
         # _can_bus_masks in _compute_per_bus_current when this is unset.
-        self._current_estimate_masks: list[torch.Tensor] = []
+        self._estimate_mask_names: list[str] = []
         current_estimate_bus_config = joint_params.get("current_estimate_bus_config")
         if current_estimate_bus_config is not None:
             joint_names = joint_params["articulation_joint_names"]
@@ -118,7 +118,7 @@ class PolicyWrapper(nn.Module, ABC):
                 if bus_mask is None:
                     continue
                 self.register_buffer(f"_current_estimate_mask_{bus_idx}", bus_mask)
-                self._current_estimate_masks.append(bus_mask)
+                self._estimate_mask_names.append(f"_current_estimate_mask_{bus_idx}")
 
         # Partial-control config: when set, the wrapper drives only a subset of the
         # robot's joints; the rest are held at fixed values from the action term cfg.
@@ -167,6 +167,19 @@ class PolicyWrapper(nn.Module, ABC):
         living as a separate Python-only attribute.
         """
         return self._action_joint_ids is not None
+
+    @property
+    def _can_bus_masks(self) -> list[torch.Tensor]:
+        """The CAN bus mask buffers, in the order of ``_can_bus_limits``.
+
+        Read from the buffers on each access, so the list follows a move, a cast or a swap of a buffer.
+        """
+        return [getattr(self, name) for name in self._bus_mask_names]
+
+    @property
+    def _current_estimate_masks(self) -> list[torch.Tensor]:
+        """The current-estimate mask buffers, read from the buffers on each access."""
+        return [getattr(self, name) for name in self._estimate_mask_names]
 
     def _expand_to_full_joint_space(self, scaled_actions: dict[str, torch.Tensor]) -> None:
         """Expand controllable-joint values + fixed-joint values into full-articulation space.
