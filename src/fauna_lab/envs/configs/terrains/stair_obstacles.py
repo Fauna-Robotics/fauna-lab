@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Static obstacles standing on a staircase: people-shaped figures and plain cylinders.
+"""Static obstacles standing on a staircase: people-shaped figures and plain cylinders, and walls along its edges.
 
 A stair segment gets at most one obstacle, or a gate of two side by side. Obstacles stand on the
 treads, inside the stair width, clear of the segment's ends and the spawn point. A single obstacle
@@ -10,11 +10,16 @@ leaves a lane at least ``min_passage_width`` wide on one side; a gate leaves the
 An obstacle is a set of upright parts: vertical cylinders, and a sphere for a person's head.
 Each part mesh stores its volume under ``mesh.metadata[OBSTACLE_PART_KEY]``, which
 :class:`~fauna_lab.envs.configs.terrains.obstacle_field.ObstacleTerrainGenerator` collects.
+
+A segment can also get a wall along either edge, each side drawn on its own. A wall's inner face is
+the stair edge, so the obstacles' lanes stay as they are. Each wall mesh stores its box under
+``mesh.metadata[WALL_KEY]``.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import NamedTuple
 
 import numpy as np
@@ -27,12 +32,16 @@ OBSTACLE_PART_KEY = "fauna_obstacle_part"
 OBSTACLE_KEY = "fauna_stair_obstacle"
 """Metadata key on an obstacle's first part mesh, holding the :class:`StairObstacle` it belongs to (tile frame)."""
 
+WALL_KEY = "fauna_stair_wall"
+"""Mesh metadata key holding a wall's :class:`StairWall` in the tile frame."""
+
 # Third seed element: keeps the obstacle stream apart from the one that shapes the stairs.
 _OBSTACLE_STREAM = 1
 # A separate stream for a tile's first lane side, so alternating lanes leave the obstacle draws in place.
 _LANE_SIDE_STREAM = 2
+_WALL_STREAM = 3
 
-# Parts reach this far below the lowest tread under them, so no gap opens over a riser.
+# Parts reach this far below the lowest tread under them, so no gap opens over a riser; walls this far below the ground.
 _EMBED_DEPTH = 0.05
 
 _CYLINDER_SECTIONS = 16
@@ -49,7 +58,7 @@ _NECK_RADIUS = 0.12
 
 @configclass
 class StairObstaclesCfg:
-    """Static obstacles on a staircase: at most one per segment, or a gate of two."""
+    """Static obstacles on a staircase: at most one per segment, or a gate of two, and walls along its edges."""
 
     probability: float = 0.75
     """Probability in ``[0, 1]`` that a segment gets an obstacle, where one fits."""
@@ -92,6 +101,16 @@ class StairObstaclesCfg:
     gate_width_range: tuple[float, float] = (0.8, 1.0)
     """Min and max width (m) of the gap between a gate's two obstacles."""
 
+    wall_probability: float = 0.5
+    """Probability in ``[0, 1]`` that a segment gets a wall along its left (+Y) edge; its right edge is drawn on
+    its own. Changing it only toggles walls; the stairs and obstacles stay the same."""
+
+    wall_height: float = 2.0
+    """Height (m) of a wall's top above its segment's highest tread."""
+
+    wall_thickness: float = 0.15
+    """Thickness (m) of a wall across the stairs."""
+
 
 class Tread(NamedTuple):
     """A flat stretch of a segment's walking surface, ``[x_start, x_end)`` along X."""
@@ -126,6 +145,24 @@ class StairObstacle(NamedTuple):
     lane_half_width: float
 
 
+class StairWall(NamedTuple):
+    """An axis-aligned box: a segment's wall along one stair edge, or a transverse piece joining it to the next."""
+
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    bottom: float
+    top: float
+
+
+class _SegmentWalls(NamedTuple):
+    """A segment's stair width (m), and whether it has a wall along its left (+Y) and along its right edge."""
+
+    width: float
+    walls: tuple[bool, bool]
+
+
 def obstacle_rng(variant_seed: int, row_idx: int) -> np.random.Generator:
     """RNG for one tile's obstacles."""
     return np.random.default_rng([variant_seed, row_idx, _OBSTACLE_STREAM])
@@ -134,6 +171,92 @@ def obstacle_rng(variant_seed: int, row_idx: int) -> np.random.Generator:
 def tile_lane_side(variant_seed: int, row_idx: int) -> float:
     """+1.0 or -1.0: the side of a tile's first lane when lanes alternate (see ``alternate_sides``)."""
     return 1.0 if np.random.default_rng([variant_seed, row_idx, _LANE_SIDE_STREAM]).random() < 0.5 else -1.0
+
+
+def _segment_walls(cfg: StairObstaclesCfg, variant_seed: int, row_idx: int, seg_idx: int) -> tuple[bool, bool]:
+    """Whether a segment has a wall along its left (+Y) and along its right edge."""
+    left, right = np.random.default_rng([variant_seed, row_idx, _WALL_STREAM, seg_idx]).random(2)
+    return bool(left < cfg.wall_probability), bool(right < cfg.wall_probability)
+
+
+def tile_walls(
+    cfg: StairObstaclesCfg,
+    variant_seed: int,
+    row_idx: int,
+    num_rows: int,
+    widths: list[float],
+    segment_width: Callable[[int, int], float],
+) -> list[_SegmentWalls | None]:
+    """The :class:`_SegmentWalls` of a tile's segments in order along X, between those of the previous row's last
+    segment and the next row's first, which continue the stairs; ``None`` past the grid.
+
+    ``widths`` are the stair widths of the tile's segments, and ``segment_width(idx, seg_idx)`` gives that of segment
+    ``seg_idx`` in row ``idx``.
+    """
+
+    def neighbour(idx: int, seg_idx: int) -> _SegmentWalls | None:
+        if not 0 <= idx < num_rows:
+            return None
+        return _SegmentWalls(segment_width(idx, seg_idx), _segment_walls(cfg, variant_seed, idx, seg_idx))
+
+    own = [_SegmentWalls(width, _segment_walls(cfg, variant_seed, row_idx, i)) for i, width in enumerate(widths)]
+    return [neighbour(row_idx - 1, len(widths) - 1), *own, neighbour(row_idx + 1, 0)]
+
+
+def segment_wall_meshes(
+    cfg: StairObstaclesCfg,
+    treads: list[Tread],
+    center_y: float,
+    before: _SegmentWalls | None,
+    segment: _SegmentWalls,
+    after: _SegmentWalls | None,
+) -> list[trimesh.Trimesh]:
+    """Build a segment's walls, and the transverse pieces that join them to the walls before and after it.
+
+    A wall's inner face is the stair edge. It reaches from just below the ground the stairs stand on, through any
+    side floor, to ``cfg.wall_height`` above the segment's highest tread. Where the segment before or after is
+    wider and has a wall on the same side, a piece across this segment's end, outside both stairs, closes the gap;
+    where it is narrower, the piece is in that segment's footprint and built with its walls.
+
+    Args:
+        cfg: Obstacle configuration.
+        treads: The segment's treads in order along X, covering the segment.
+        center_y: Stair centre-Y (m).
+        before: The segment before it along the stairs, ``None`` if there is none.
+        segment: The segment's width and walls.
+        after: The segment after it along the stairs, ``None`` if there is none.
+
+    Returns:
+        The wall meshes, or an empty list.
+    """
+    width, walls = segment
+    x_start, x_end = treads[0].x_start, treads[-1].x_end
+    bottom = min(0.0, *(t.height for t in treads)) - _EMBED_DEPTH
+    top = max(t.height for t in treads) + cfg.wall_height
+    thickness = cfg.wall_thickness
+    meshes = []
+    for side_idx, side in enumerate((1.0, -1.0)):
+        if not walls[side_idx]:
+            continue
+        edge = center_y + side * 0.5 * width
+        meshes.append(_wall(x_start, x_end, edge, edge + side * thickness, bottom, top))
+        for neighbour, x_lo in ((before, x_start), (after, x_end - thickness)):
+            if neighbour is not None and neighbour.width > width and neighbour.walls[side_idx]:
+                outer = center_y + side * (0.5 * neighbour.width + thickness)
+                meshes.append(_wall(x_lo, x_lo + thickness, edge, outer, bottom, top))
+    return meshes
+
+
+def _wall(x_min: float, x_max: float, y_a: float, y_b: float, bottom: float, top: float) -> trimesh.Trimesh:
+    wall = StairWall(x_min, x_max, min(y_a, y_b), max(y_a, y_b), bottom, top)
+    mesh = trimesh.creation.box(
+        (x_max - x_min, wall.y_max - wall.y_min, top - bottom),
+        trimesh.transformations.translation_matrix(
+            (0.5 * (x_min + x_max), 0.5 * (wall.y_min + wall.y_max), 0.5 * (bottom + top))
+        ),
+    )
+    mesh.metadata[WALL_KEY] = wall
+    return mesh
 
 
 class _Body(NamedTuple):

@@ -5,7 +5,7 @@
 
 Isaac Lab merges every sub-terrain into one collider, so after generation an obstacle is only
 triangles, and no contact query tells it apart from the stairs under it. The generator here
-keeps the volume of every obstacle part instead (see
+keeps the volume of every obstacle part, and the box of every wall along the stairs, instead (see
 :mod:`~fauna_lab.envs.configs.terrains.stair_obstacles`).
 """
 
@@ -19,7 +19,7 @@ from isaaclab.terrains import TerrainGenerator, TerrainGeneratorCfg
 from isaaclab.terrains.terrain_generator_cfg import SubTerrainBaseCfg
 from isaaclab.utils import configclass
 
-from .stair_obstacles import OBSTACLE_KEY, OBSTACLE_PART_KEY, ObstaclePart, StairObstacle
+from .stair_obstacles import OBSTACLE_KEY, OBSTACLE_PART_KEY, WALL_KEY, ObstaclePart, StairObstacle, StairWall
 
 
 @dataclass
@@ -34,6 +34,9 @@ class ObstacleField:
 
     obstacles: np.ndarray | None = None
     """``(num_rows, num_cols, max_obstacles, 6)`` :class:`StairObstacle` rows; unused slots have radius 0."""
+
+    walls: np.ndarray | None = None
+    """``(num_rows, num_cols, max_walls, 6)`` :class:`StairWall` rows; unused slots are all zero."""
 
     def tile_indices(self, x, y):
         """Row and column of the tile containing each world ``(x, y)``, clamped to the grid.
@@ -56,24 +59,41 @@ class ObstacleField:
         """:meth:`parts_near_tiles` for whole obstacles: ``(num_rows, num_cols, max_obstacles, 6)`` rows."""
         return self._near_tiles(self._require_obstacles(), pad)
 
+    def walls_near_tiles(self, pad: float) -> np.ndarray:
+        """:meth:`parts_near_tiles` for walls: ``(num_rows, num_cols, max_walls, 6)`` rows, unused slots all zero."""
+        if self.walls is None:
+            raise RuntimeError("This obstacle field records no walls.")
+        return self._near_tiles(self.walls, pad, boxes=True)
+
     def _require_obstacles(self) -> np.ndarray:
         if self.obstacles is None:
             raise RuntimeError("This obstacle field records parts only, not whole obstacles and their lanes.")
         return self.obstacles
 
-    def _near_tiles(self, rows: np.ndarray, pad: float) -> np.ndarray:
-        """Per tile, the ``rows`` (center x, center y, radius first) whose disk comes within ``pad`` of the tile."""
+    def _near_tiles(self, rows: np.ndarray, pad: float, boxes: bool = False) -> np.ndarray:
+        """Per tile, the ``rows`` whose footprint comes within ``pad`` of the tile.
+
+        A footprint is the disk of a row's center x, center y and radius, its first three fields, or with ``boxes``
+        the rectangle of a :class:`StairWall` row's X and Y bounds.
+        """
         num_rows, num_cols = rows.shape[:2]
         size_x, size_y = self.tile_size
         occupied = rows.reshape(-1, rows.shape[-1])
-        occupied = occupied[occupied[:, 2] > 0.0]
-        center_x, center_y, radius = occupied[:, 0], occupied[:, 1], occupied[:, 2]
+        if boxes:
+            occupied = occupied[occupied[:, 5] > occupied[:, 4]]
+            x_lo, x_hi, y_lo, y_hi = occupied[:, :4].T
+            radius = 0.0
+        else:
+            occupied = occupied[occupied[:, 2] > 0.0]
+            x_lo = x_hi = occupied[:, 0]
+            y_lo = y_hi = occupied[:, 1]
+            radius = occupied[:, 2]
         near = []
         for row, col in np.ndindex(num_rows, num_cols):
             x0 = size_x * (row - num_rows / 2.0)
             y0 = size_y * (col - num_cols / 2.0)
-            dx = np.maximum(np.maximum(x0 - center_x, center_x - (x0 + size_x)), 0.0)
-            dy = np.maximum(np.maximum(y0 - center_y, center_y - (y0 + size_y)), 0.0)
+            dx = np.maximum(np.maximum(x0 - x_hi, x_lo - (x0 + size_x)), 0.0)
+            dy = np.maximum(np.maximum(y0 - y_hi, y_lo - (y0 + size_y)), 0.0)
             near.append(occupied[np.hypot(dx, dy) - radius <= pad])
         out = np.zeros((num_rows * num_cols, max(max(len(n) for n in near), 1), rows.shape[-1]))
         for tile, tile_rows in enumerate(near):
@@ -125,11 +145,13 @@ class ObstacleTerrainGenerator(TerrainGenerator):
             raise ValueError(
                 "A cached tile mesh could hold other obstacles than the ones recorded; set use_cache=False."
             )
-        # The base __init__ builds every tile, so both buffers must exist before it runs.
+        # The base __init__ builds every tile, so the buffers must exist before it runs.
         self._pending_parts: list[ObstaclePart] = []
         self._pending_obstacles: list[StairObstacle] = []
+        self._pending_walls: list[StairWall] = []
         self._tile_parts: dict[tuple[int, int], list[ObstaclePart]] = {}
         self._tile_obstacles: dict[tuple[int, int], list[StairObstacle]] = {}
+        self._tile_walls: dict[tuple[int, int], list[StairWall]] = {}
         super().__init__(cfg, device)
         field = self._build_obstacle_field()
 
@@ -147,6 +169,7 @@ class ObstacleTerrainGenerator(TerrainGenerator):
         meshes, _ = probe.function(difficulty, probe)
         self._pending_parts = [m.metadata[OBSTACLE_PART_KEY] for m in meshes if OBSTACLE_PART_KEY in m.metadata]
         self._pending_obstacles = [m.metadata[OBSTACLE_KEY] for m in meshes if OBSTACLE_KEY in m.metadata]
+        self._pending_walls = [m.metadata[WALL_KEY] for m in meshes if WALL_KEY in m.metadata]
         return mesh, origin
 
     def _add_sub_terrain(self, mesh, origin, row: int, col: int, sub_terrain_cfg: SubTerrainBaseCfg):
@@ -166,8 +189,18 @@ class ObstacleTerrainGenerator(TerrainGenerator):
             )
             for obstacle in self._pending_obstacles
         ]
+        self._tile_walls[row, col] = [
+            wall._replace(
+                x_min=wall.x_min + offset_x,
+                x_max=wall.x_max + offset_x,
+                y_min=wall.y_min + offset_y,
+                y_max=wall.y_max + offset_y,
+            )
+            for wall in self._pending_walls
+        ]
         self._pending_parts = []
         self._pending_obstacles = []
+        self._pending_walls = []
 
     def _build_obstacle_field(self) -> ObstacleField:
         max_parts = max((len(parts) for parts in self._tile_parts.values()), default=0)
@@ -180,7 +213,12 @@ class ObstacleTerrainGenerator(TerrainGenerator):
         for (row, col), tile_obstacles in self._tile_obstacles.items():
             if tile_obstacles:
                 obstacles[row, col, : len(tile_obstacles)] = np.asarray(tile_obstacles)
-        return ObstacleField(parts=parts, tile_size=tuple(self.cfg.size), obstacles=obstacles)
+        max_walls = max((len(w) for w in self._tile_walls.values()), default=0)
+        walls = np.zeros((self.cfg.num_rows, self.cfg.num_cols, max(max_walls, 1), len(StairWall._fields)))
+        for (row, col), tile_walls in self._tile_walls.items():
+            if tile_walls:
+                walls[row, col, : len(tile_walls)] = np.asarray(tile_walls)
+        return ObstacleField(parts=parts, tile_size=tuple(self.cfg.size), obstacles=obstacles, walls=walls)
 
 
 @configclass

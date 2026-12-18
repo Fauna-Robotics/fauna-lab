@@ -666,8 +666,13 @@ def get_stairs_terrain_generator_descent_stage2():
     )
 
 
+# The default pose's hands and torso reach 0.25 m to either side, so they clear both walls by 0.18 m.
+_OBSTACLE_STAIR_WIDTH_RANGE = (0.85, 2.0)
+
+
 def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], StairObstaclesCfg] = StairObstaclesCfg):
-    """``stairs_stage2`` with a static obstacle (a person or a cylinder) on up to one segment in each.
+    """``stairs_stage2`` with a static obstacle (a person or a cylinder) on up to one segment in each, walls along
+    some segment edges, and stairs wide enough for the robot to clear walls on both sides.
 
     ``make_obstacles`` builds each stair sub-terrain's obstacle configuration.
     """
@@ -686,6 +691,7 @@ def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], S
                 num_rows=10,
                 variant_seed=0,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_b": MeshAscendingStairsTerrainCfg(
@@ -693,6 +699,7 @@ def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], S
                 num_rows=10,
                 variant_seed=1,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_c": MeshAscendingStairsTerrainCfg(
@@ -700,6 +707,7 @@ def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], S
                 num_rows=10,
                 variant_seed=2,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_d": MeshAscendingStairsTerrainCfg(
@@ -707,6 +715,7 @@ def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], S
                 num_rows=10,
                 variant_seed=3,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_e": MeshAscendingStairsTerrainCfg(
@@ -714,6 +723,7 @@ def get_stairs_terrain_generator_stage2_obstacles(make_obstacles: Callable[[], S
                 num_rows=10,
                 variant_seed=4,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "flat": terrain_gen.MeshPlaneTerrainCfg(
@@ -748,7 +758,8 @@ def get_stairs_terrain_generator_stage2_dense_narrow_obstacles():
 def get_stairs_terrain_generator_descent_stage2_obstacles(
     make_obstacles: Callable[[], StairObstaclesCfg] = StairObstaclesCfg,
 ):
-    """``stairway_to_hell`` with a static obstacle (a person or a cylinder) on up to one segment in each.
+    """``stairway_to_hell`` with a static obstacle (a person or a cylinder) on up to one segment in each, walls along
+    some segment edges, and stairs wide enough for the robot to clear walls on both sides.
 
     ``make_obstacles`` builds each stair sub-terrain's obstacle configuration.
     """
@@ -767,6 +778,7 @@ def get_stairs_terrain_generator_descent_stage2_obstacles(
                 num_rows=10,
                 variant_seed=0,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_b": MeshDescendingStairsTerrainCfg(
@@ -774,6 +786,7 @@ def get_stairs_terrain_generator_descent_stage2_obstacles(
                 num_rows=10,
                 variant_seed=1,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_c": MeshDescendingStairsTerrainCfg(
@@ -781,6 +794,7 @@ def get_stairs_terrain_generator_descent_stage2_obstacles(
                 num_rows=10,
                 variant_seed=2,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             "stairs_d": MeshDescendingStairsTerrainCfg(
@@ -788,6 +802,7 @@ def get_stairs_terrain_generator_descent_stage2_obstacles(
                 num_rows=10,
                 variant_seed=3,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=make_obstacles(),
             ),
             # Wide stairs
@@ -910,7 +925,8 @@ def get_stairs_terrain_generator_up_down_step_to_stage2():
 
 
 def get_stairs_terrain_generator_up_down_stage2_obstacles():
-    """``up_down_stairs`` with a static obstacle (a person or a cylinder) on up to one segment in each."""
+    """``up_down_stairs`` with a static obstacle (a person or a cylinder) on up to one segment in each, walls along
+    some segment edges, and stairs wide enough for the robot to clear walls on both sides."""
     return ObstacleTerrainGeneratorCfg(
         size=(12.0, 12.0),
         border_width=5.0,
@@ -926,6 +942,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=0,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_up_b": MeshAscendingStairsTerrainCfg(
@@ -933,6 +950,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=1,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_up_c": MeshAscendingStairsTerrainCfg(
@@ -940,6 +958,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=2,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_up_d": MeshAscendingStairsTerrainCfg(
@@ -947,6 +966,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=3,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_up_e": MeshAscendingStairsTerrainCfg(
@@ -954,6 +974,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=4,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_down_a": MeshDescendingStairsTerrainCfg(
@@ -961,6 +982,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=0,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_down_b": MeshDescendingStairsTerrainCfg(
@@ -968,6 +990,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=1,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_down_c": MeshDescendingStairsTerrainCfg(
@@ -975,6 +998,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=2,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_down_d": MeshDescendingStairsTerrainCfg(
@@ -982,6 +1006,7 @@ def get_stairs_terrain_generator_up_down_stage2_obstacles():
                 num_rows=10,
                 variant_seed=3,
                 percentage_side_floor=0.5,
+                width_range=_OBSTACLE_STAIR_WIDTH_RANGE,
                 obstacles=StairObstaclesCfg(),
             ),
             "stairs_down_e": MeshDescendingStairsTerrainCfg(
