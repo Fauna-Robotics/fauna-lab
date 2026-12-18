@@ -23,5 +23,4 @@ def height_scan_nan_safe(env: ManagerBasedEnv, sensor_cfg: SceneEntityCfg, offse
     sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
     # height = sensor_height - hit_point_z - offset
     scan = sensor.data.pos_w[:, 2].unsqueeze(1) - sensor.data.ray_hits_w[..., 2] - offset
-    scan[~torch.isfinite(scan)] = -1.0
-    return scan
+    return torch.where(torch.isfinite(scan), scan, -1.0)

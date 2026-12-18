@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
-import functools
 import inspect
+import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +19,7 @@ from isaaclab.managers import SceneEntityCfg
 # which break CUDA-graph capture of the observation managers. Numerically identical; see
 # fauna_lab.envs.utils.capture_safe_delay_buffer.
 from fauna_lab.envs.utils.capture_safe_delay_buffer import CaptureSafeDelayBuffer as DelayBuffer
+from fauna_lab.envs.utils.device_constants import device_constant
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
@@ -53,26 +54,15 @@ def imu_orientation(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
         quat = quat.torch
 
     imu = env.scene[asset_cfg.name]
-    offset_quat = _device_constant(tuple(imu.cfg.offset.rot), quat.device, quat.dtype)  # XYZW, host body frame
+    offset_quat = device_constant(tuple(imu.cfg.offset.rot), quat.device, quat.dtype)  # XYZW, host body frame
     return math_utils.quat_mul(quat, offset_quat.expand_as(quat))
-
-
-@functools.lru_cache(maxsize=64)
-def _device_constant(values: tuple[float, ...], device: torch.device, dtype: torch.dtype) -> torch.Tensor:
-    """``values`` as a tensor on ``device``, built once per distinct value.
-
-    Observation terms run every step, and a ``torch.tensor`` built from host values each call is a
-    host-to-device copy that also cannot be captured in a CUDA graph. Keying on the values keeps
-    the result live: a changed IMU offset gets its own tensor. Callers must not modify it in place.
-    """
-    return torch.tensor(values, device=device, dtype=dtype)
 
 
 def imu_projected_gravity(env: ManagerBasedEnv, asset_cfg: SceneEntityCfg = IMU):
     """Direction of gravity projected into the IMU frame."""
     quat_imu = imu_orientation(env, asset_cfg=asset_cfg)
 
-    gravity_dir = _device_constant((0.0, 0.0, -1.0), torch.device(env.device), torch.float)
+    gravity_dir = device_constant((0.0, 0.0, -1.0), torch.device(env.device), torch.float)
     expanded_gravity_dir = gravity_dir.expand(quat_imu.shape[0], -1)
 
     proj_gravity_imu = math_utils.quat_apply_inverse(quat_imu, expanded_gravity_dir)
@@ -118,7 +108,8 @@ def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Cal
     the first read of a step pushes and every later read that step gets the same delayed value.
     A ``DelayBuffer`` counts its lag in ``compute()`` calls, and each frozen policy runs its own
     observation manager, so pushing on every read would hand all but the first reader the
-    current, undelayed value. Step 0 (env construction and the first reset) is not cached.
+    current, undelayed value. Step 0 (env construction and the first reset) is not cached. A
+    ``SceneEntityCfg`` argument is resolved on its first call only: resolving a finalized one reads its ids on the host.
 
     Example:
         >>> delayed_imu_quat = create_delayed_obs_function(imu_quat, "quat_delay")
@@ -131,9 +122,13 @@ def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Cal
         ... )
     """
 
+    takes_asset_cfg = None
+    resolved = weakref.WeakValueDictionary()
+
     def delayed_obs_function(
         env, asset_cfg=ROBOT, min_num_time_lags=0, max_num_time_lags=0, kwargs: dict[str, Any] | None = None
     ):
+        nonlocal takes_asset_cfg
         if not hasattr(env, buffer_name):
             setattr(
                 env,
@@ -167,12 +162,13 @@ def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Cal
             kwargs = {}
         obs_kwargs = kwargs.copy()
 
-        sig = inspect.signature(obs_function)
-        if "asset_cfg" in sig.parameters and "asset_cfg" not in obs_kwargs:
+        if takes_asset_cfg is None:
+            takes_asset_cfg = "asset_cfg" in inspect.signature(obs_function).parameters
+        if takes_asset_cfg and "asset_cfg" not in obs_kwargs:
             obs_kwargs["asset_cfg"] = asset_cfg
 
         for arg_name, arg_value in obs_kwargs.items():
-            if isinstance(arg_value, SceneEntityCfg):
+            if isinstance(arg_value, SceneEntityCfg) and resolved.get(id(arg_value)) is not arg_value:
                 try:
                     arg_value.resolve(env.scene)
                 except ValueError:
@@ -180,6 +176,7 @@ def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Cal
                     pass
                 except Exception as e:
                     raise ValueError(f"Failed to resolve SceneEntityCfg for '{arg_name}': {e}")  # noqa
+                resolved[id(arg_value)] = arg_value
 
         obs = obs_function(env, **obs_kwargs)
         delayed = getattr(env, buffer_name).compute(obs)
