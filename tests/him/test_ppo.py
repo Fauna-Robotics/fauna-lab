@@ -254,6 +254,23 @@ def test_adaptive_learning_rate_bounds(make_actor_critic):
     assert alg.learning_rate == pytest.approx(1e-3)
 
 
+def test_adaptive_learning_rate_follows_the_mean_kl_hook(make_actor_critic):
+    alg = _make_alg(make_actor_critic, learning_rate=1e-3)
+    mu = torch.zeros(4, NUM_ACTIONS)
+    sigma = torch.ones(4, NUM_ACTIONS)
+    seen = []
+
+    def mean_kl(*args):
+        seen.append(args)
+        return 1.0
+
+    alg._mean_kl = mean_kl
+    # Identical distributions, but the hook's KL of 1.0 is above 2 * desired_kl: the rate drops.
+    alg._adapt_learning_rate(sigma, sigma, mu, mu)
+    assert len(seen) == 1
+    assert alg.learning_rate == pytest.approx(1e-3 / 1.5)
+
+
 def test_init_storage(make_actor_critic):
     alg = _make_alg(make_actor_critic)
     alg.init_storage(4, 3, (HISTORY_WIDTH,), (CRITIC_WIDTH,), (NUM_ACTIONS,))
