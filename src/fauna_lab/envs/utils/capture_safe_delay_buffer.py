@@ -40,7 +40,7 @@ import torch
 class CaptureSafeDelayBuffer:
     """Static-storage, host-sync-free replacement for ``DelayBuffer``."""
 
-    def __init__(self, history_length: int, batch_size: int, device: str):
+    def __init__(self, history_length: int, batch_size: int, device: str, lag_range: tuple[int, int] | None = None):
         self._history_length = max(0, history_length)
         self._max_len = self._history_length + 1
         self._batch_size = batch_size
@@ -52,6 +52,7 @@ class CaptureSafeDelayBuffer:
         self._batch_ids = torch.arange(batch_size, device=device)
         self._min_time_lag = 0
         self._max_time_lag = 0
+        self._lag_range = lag_range
 
     @property
     def batch_size(self) -> int:
@@ -76,6 +77,13 @@ class CaptureSafeDelayBuffer:
     @property
     def max_time_lag(self) -> int:
         return self._max_time_lag
+
+    @property
+    def lag_range(self) -> tuple[int, int]:
+        """The ``(min, max)`` lag a reset redraws from: the configured range, else ``(min_time_lag, max_time_lag)``."""
+        if self._lag_range is None:
+            return self._min_time_lag, self._max_time_lag
+        return self._lag_range
 
     def set_time_lag(self, time_lag: int | torch.Tensor, batch_ids: Sequence[int] | None = None) -> None:
         """Set per-env delay. Mirrors ``DelayBuffer.set_time_lag`` (called on init/reset, not the hot path)."""

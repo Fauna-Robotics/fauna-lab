@@ -110,8 +110,9 @@ def disable_frozen_policy_noise(env_cfg) -> None:
 def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Callable:
     """Wrap ``obs_function`` so its output is delayed by a random per-env time lag.
 
-    The lag (sampled once in ``[min_num_time_lags, max_num_time_lags]``) is applied
-    via a :class:`DelayBuffer` stored on ``env`` under ``buffer_name``.
+    Each env's lag is drawn from ``[min_num_time_lags, max_num_time_lags]`` when the buffer is built, and
+    redrawn from that range by ``reset_delayed_obs_buffers``. It is applied via a :class:`DelayBuffer`
+    stored on ``env`` under ``buffer_name``.
 
     The buffer advances once per env step, however many observation managers read the term:
     the first read of a step pushes and every later read that step gets the same delayed value.
@@ -137,7 +138,12 @@ def create_delayed_obs_function(obs_function: Callable, buffer_name: str) -> Cal
             setattr(
                 env,
                 buffer_name,
-                DelayBuffer(max_num_time_lags, env.scene.num_envs, device=env.device),
+                DelayBuffer(
+                    max_num_time_lags,
+                    env.scene.num_envs,
+                    device=env.device,
+                    lag_range=(min_num_time_lags, max_num_time_lags),
+                ),
             )
             all_indices = torch.arange(env.scene.num_envs, device=env.device)
             time_lags = torch.randint(

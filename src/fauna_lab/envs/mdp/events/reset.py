@@ -22,10 +22,13 @@ def reset_delayed_obs_buffers(
             # function runs. Skip names that haven't been materialized yet (e.g.
             # on the very first reset, before any obs has been computed).
             continue
+        # A buffer without ``lag_range`` (Isaac Lab's ``DelayBuffer``) redraws within its min and max lag.
+        lag_range = getattr(buffer, "lag_range", None)
+        low, high = lag_range if lag_range is not None else (buffer.min_time_lag, buffer.max_time_lag)
         time_lags = buffer.time_lags
         time_lags[env_ids] = torch.randint(
-            low=buffer.min_time_lag,
-            high=buffer.max_time_lag + 1,
+            low=low,
+            high=high + 1,
             size=env_ids.size(),
             device=env.device,
             dtype=torch.int,
