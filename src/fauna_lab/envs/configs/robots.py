@@ -165,6 +165,10 @@ SPROUT_CFG = CurrentLimitedArticulationCfg(
         joint_vel={".*": 0.0},
     ),
     soft_joint_pos_limit_factor=0.9,
+    # Policies index joints and bodies by position, and Newton enumerates the articulation in another
+    # order than PhysX. Every backend presents the PhysX order, so a checkpoint runs on either.
+    joint_ordering="physx",
+    body_ordering="physx",
     actuators={
         sku: _motor_group(sku, stiffness=32.5, damping=1.0)
         for sku in ("motor-xl", "motor-l", "motor-m", "motor-s", "motor-xs")

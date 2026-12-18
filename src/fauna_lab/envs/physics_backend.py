@@ -128,12 +128,14 @@ def newton_physics(njmax: int = 200, nconmax: int = 100, use_cuda_graph: bool = 
     from fauna_lab.envs._camera_convention_compat import install_camera_convention_full_fp32
     from fauna_lab.envs._default_gains_compat import install_default_gains_from_actuators
     from fauna_lab.envs._default_snapshot_compat import install_default_snapshot_at_init
+    from fauna_lab.envs._newton_collider_compat import install_newton_xform_colliders
     from fauna_lab.envs._newton_compat import install_mujoco_mesh_shell_inertia, install_mujoco_plane_ground
     from fauna_lab.envs._quat_apply_compat import install_quat_apply_pair_rows
 
     install_camera_convention_full_fp32()
     install_quat_apply_pair_rows()
     install_mujoco_mesh_shell_inertia()
+    install_newton_xform_colliders()
     for install in NEWTON_INSTALL_HOOKS:
         install()
     install_default_gains_from_actuators()
